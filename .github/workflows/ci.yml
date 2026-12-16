@@ -32,6 +32,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # ready_for_review runs a PR the moment it leaves draft; labeled lets
+    # the run-pipeline:true label start a draft's pipeline.
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   workflow_dispatch:
 
 concurrency:
@@ -51,8 +54,35 @@ env:
   CARGO_HTTP_MULTIPLEXING: "false"
 
 jobs:
+  # Runs first; every other job needs it. A draft pull request runs nothing
+  # unless it carries the `run-pipeline:true` label. Pushes to main and manual
+  # runs always run. Only a draft can be held back: a run whose jobs all skip
+  # would report success over an earlier failure, and GitHub never merges a
+  # draft, so a ready PR always gets the full pipeline (adding any label to one
+  # reruns it).
+  pipeline-gate:
+    name: Pipeline gate
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - id: decide
+        env:
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+          DRAFT: ${{ github.event.pull_request.draft == true }}
+          OVERRIDE: ${{ contains(github.event.pull_request.labels.*.name, 'run-pipeline:true') }}
+        run: |
+          if [ "$IS_PR" = true ] && [ "$DRAFT" = true ] && [ "$OVERRIDE" != true ]; then
+            echo "Draft pull request without the run-pipeline:true label: the pipeline does not run."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   test:
     name: Test (${{ matrix.os }})
+    needs: pipeline-gate
+    if: needs.pipeline-gate.outputs.run == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -148,6 +178,8 @@ jobs:
   # fails CI here rather than only on a release tag.
   build-windows:
     name: Build (windows)
+    needs: pipeline-gate
+    if: needs.pipeline-gate.outputs.run == 'true'
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -170,6 +202,8 @@ jobs:
 
   clippy:
     name: Clippy
+    needs: pipeline-gate
+    if: needs.pipeline-gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -192,6 +226,8 @@ jobs:
 
   fmt:
     name: Fmt
+    needs: pipeline-gate
+    if: needs.pipeline-gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -209,6 +245,8 @@ jobs:
 
   fuzz-lock:
     name: Fuzz lockfile
+    needs: pipeline-gate
+    if: needs.pipeline-gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     # crates/troved/fuzz is its own workspace with its own Cargo.lock, which
     # nothing else builds on a PR. The nightly fuzz run fetches with --locked,
@@ -226,6 +264,8 @@ jobs:
 
   deny:
     name: Deny (${{ matrix.graph }})
+    needs: pipeline-gate
+    if: needs.pipeline-gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     # Licences, bans and sources per deny.toml. Advisories stay with the
     # Audit job. The desktop crate has its own lockfile, so it's checked
@@ -254,6 +294,8 @@ jobs:
 
   semver:
     name: Semver (trove-core)
+    needs: pipeline-gate
+    if: needs.pipeline-gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -318,6 +360,8 @@ jobs:
 
   audit:
     name: Audit
+    needs: pipeline-gate
+    if: needs.pipeline-gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     # Surfaced but non-blocking: the vendored keepass fork may carry advisories
     # we don't want to gate every PR on. Review failures manually.

@@ -25,6 +25,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # ready_for_review runs a PR the moment it leaves draft; labeled lets
+    # the run-pipeline:true label start a draft's pipeline.
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   workflow_dispatch:
 
 concurrency:
@@ -36,11 +39,38 @@ defaults:
     working-directory: trove-app
 
 jobs:
+  # Runs first; every other job needs it. A draft pull request runs nothing
+  # unless it carries the `run-pipeline:true` label. Pushes to main and manual
+  # runs always run. Only a draft can be held back: a run whose jobs all skip
+  # would report success over an earlier failure, and GitHub never merges a
+  # draft, so a ready PR always gets the full pipeline (adding any label to one
+  # reruns it).
+  pipeline-gate:
+    name: Pipeline gate
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - id: decide
+        env:
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+          DRAFT: ${{ github.event.pull_request.draft == true }}
+          OVERRIDE: ${{ contains(github.event.pull_request.labels.*.name, 'run-pipeline:true') }}
+        run: |
+          if [ "$IS_PR" = true ] && [ "$DRAFT" = true ] && [ "$OVERRIDE" != true ]; then
+            echo "Draft pull request without the run-pipeline:true label: the pipeline does not run."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   # Detect whether this PR/push touches the desktop app. The real jobs below
   # gate on this, so they run only for desktop changes — but the workflow still
   # triggers on every PR, so the required checks always get reported.
   changes:
     name: changes
+    needs: pipeline-gate
+    if: needs.pipeline-gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     outputs:
       desktop: ${{ steps.filter.outputs.desktop }}
@@ -133,6 +163,8 @@ jobs:
   # caught immediately, not on the next desktop PR.
   version-lockstep:
     name: Version lockstep
+    needs: pipeline-gate
+    if: needs.pipeline-gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
