@@ -57,8 +57,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 0.27.1
-        CFBundleVersion: "0.27.1"
+        CFBundleShortVersionString: 0.28.0
+        CFBundleVersion: "0.28.0"
     entitlements:
       path: trove-app_iOS/trove-app_iOS.entitlements
     scheme:

@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.28.0
+The desktop app shows live TOTP codes on entries, with a countdown and a copy button, and imports them from QR images or `otpauth://` links, Steam included. "Vault" is renamed to "database", and linked databases — copies sharing a link UUID — are grouped in the desktop app, whose Database Sync view compares them and copies chosen entries between them. Trove's iPhone app builds, signs and passes CI on Linux, and a `vX.Y.Z` tag releases it to TestFlight. Editing an entry keeps fields' Protected flags, leaves passkey attributes alone, and materialize paths expand `$HOME`.
+
 ### v0.27.1
 No changes to trove's behaviour: this release restores the scheduled fuzz run and the KeePassXC 2.8 interoperability tests; otherwise v0.27.0.
 
@@ -453,6 +456,3 @@ The desktop sidebar pencil opens Edit Folder: tags plus Delete folder, which lis
 
 ### v0.21.1
 Chore tasks can run a guarded background cleanup of stale Cargo artifacts; GitHub Actions are pinned to commit SHAs and updated weekly by Dependabot.
-
-### v0.21.0
-Read and status commands support `--json`; `trove describe` exposes safe metadata for agent discovery; search filters unprotected fields, tags, and attachment names; value commands support Base64 output. Group `cp` and `mv` can recurse, and `edit --unset` reports missing fields.
