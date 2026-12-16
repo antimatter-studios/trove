@@ -42,9 +42,7 @@
 //! cipher suites other than AES-128/192/256-KW are out of scope and will
 //! cleanly error out.
 
-use aes_kw::KekAes128;
-use aes_kw::KekAes192;
-use aes_kw::KekAes256;
+use aes_kw::{KeyInit as _, KwAes128, KwAes192, KwAes256, IV_LEN};
 use sha2::{Digest, Sha256, Sha384, Sha512};
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::Zeroizing;
@@ -252,7 +250,7 @@ pub fn ecdh_decrypt(
     kdf_input.extend_from_slice(&kdf_params_block);
 
     // Hash. RFC 6637: 8=SHA-256, 9=SHA-384, 10=SHA-512.
-    let kek_full = match hash_id {
+    let kek_full = Zeroizing::new(match hash_id {
         8 => {
             let mut h = Sha256::new();
             h.update(&kdf_input);
@@ -269,7 +267,7 @@ pub fn ecdh_decrypt(
             h.finalize().to_vec()
         }
         other => return Err(DecryptError::UnsupportedHash(other)),
-    };
+    });
 
     // Truncate to AES key length per `c` symmetric id.
     let kek_len = match sym_id {
@@ -285,8 +283,7 @@ pub fn ecdh_decrypt(
             kek_len
         )));
     }
-    let mut kek = Zeroizing::new(vec![0u8; kek_len]);
-    kek.copy_from_slice(&kek_full[..kek_len]);
+    let kek = &kek_full[..kek_len];
 
     // The `s` MPI starts with a 1-byte length prefix that equals
     // `len - 1`: the rest is the AES Key Wrap input (multiple of 8). gpg's
@@ -301,41 +298,29 @@ pub fn ecdh_decrypt(
     let aeskw_input = &parsed.s[1..];
 
     // AES Key Wrap unwrap (RFC 3394).
-    let unwrapped = match kek_len {
-        16 => {
-            let kek_arr: [u8; 16] = kek[..]
-                .try_into()
-                .map_err(|_| DecryptError::Malformed("kek-16 internal".into()))?;
-            let kek_obj = KekAes128::from(kek_arr);
-            kek_obj
-                .unwrap_vec(aeskw_input)
-                .map_err(|_| DecryptError::UnwrapFailed)?
-        }
-        24 => {
-            let kek_arr: [u8; 24] = kek[..]
-                .try_into()
-                .map_err(|_| DecryptError::Malformed("kek-24 internal".into()))?;
-            let kek_obj = KekAes192::from(kek_arr);
-            kek_obj
-                .unwrap_vec(aeskw_input)
-                .map_err(|_| DecryptError::UnwrapFailed)?
-        }
-        32 => {
-            let kek_arr: [u8; 32] = kek[..]
-                .try_into()
-                .map_err(|_| DecryptError::Malformed("kek-32 internal".into()))?;
-            let kek_obj = KekAes256::from(kek_arr);
-            kek_obj
-                .unwrap_vec(aeskw_input)
-                .map_err(|_| DecryptError::UnwrapFailed)?
-        }
+    let output_len = aeskw_input
+        .len()
+        .checked_sub(IV_LEN)
+        .ok_or(DecryptError::UnwrapFailed)?;
+    let mut unwrapped = Zeroizing::new(vec![0u8; output_len]);
+    match kek_len {
+        16 => KwAes128::new_from_slice(kek)
+            .map_err(|_| DecryptError::UnwrapFailed)?
+            .unwrap_key(aeskw_input, &mut unwrapped),
+        24 => KwAes192::new_from_slice(kek)
+            .map_err(|_| DecryptError::UnwrapFailed)?
+            .unwrap_key(aeskw_input, &mut unwrapped),
+        32 => KwAes256::new_from_slice(kek)
+            .map_err(|_| DecryptError::UnwrapFailed)?
+            .unwrap_key(aeskw_input, &mut unwrapped),
         _ => unreachable!(),
-    };
+    }
+    .map_err(|_| DecryptError::UnwrapFailed)?;
 
     // gpg-agent does NOT strip padding — it returns the raw unwrap output
     // and lets the gpg client (g10/pubkey-enc.c) strip the OpenPGP-style
     // pad bytes. We mirror that: emit the unwrapped bytes as-is.
-    Ok(unwrapped)
+    Ok(std::mem::take(&mut *unwrapped))
 }
 
 #[allow(dead_code)] // available for client-side unit tests; gpg-agent itself
@@ -540,8 +525,9 @@ mod tests {
             0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD,
             0xEE, 0xFF,
         ];
-        let kek_obj = KekAes128::from(kek);
-        let pt = kek_obj.unwrap_vec(&ct).expect("unwrap");
+        let kek_obj = KwAes128::new(&kek.into());
+        let mut output = [0; 16];
+        let pt = kek_obj.unwrap_key(&ct, &mut output).expect("unwrap");
         assert_eq!(pt, expected);
     }
 
@@ -563,8 +549,9 @@ mod tests {
             0xEE, 0xFF, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B,
             0x0C, 0x0D, 0x0E, 0x0F,
         ];
-        let kek_obj = KekAes256::from(kek);
-        let pt = kek_obj.unwrap_vec(&ct).expect("unwrap");
+        let kek_obj = KwAes256::new(&kek.into());
+        let mut output = [0; 32];
+        let pt = kek_obj.unwrap_key(&ct, &mut output).expect("unwrap");
         assert_eq!(pt, expected);
     }
 

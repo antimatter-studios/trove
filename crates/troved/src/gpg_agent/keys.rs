@@ -98,8 +98,7 @@ pub struct LoadedEd25519Key {
 /// An RSA key parsed from an OpenPGP secret-key packet.
 ///
 /// Every component is stored as an unsigned big-endian magnitude with leading
-/// zeros stripped — the form libgcrypt uses on the wire and in keygrips, and
-/// the form `rsa::BigUint::from_bytes_be` wants.
+/// zeros stripped, as libgcrypt uses on the wire and in keygrips.
 ///
 /// The secret components live in a `Zeroizing<Vec<u8>>` so they are wiped when
 /// the key store is cleared on lock, matching the ed25519/cv25519 variants.
@@ -310,22 +309,13 @@ impl LoadedRsaKey {
     /// raw private-key operation.
     ///
     /// Instead we decrypt through the crate's reviewed PKCS#1 v1.5
-    /// implementation, which performs the padding check in constant time, and
-    /// then re-wrap the recovered session key with fresh random padding of the
-    /// original length. gpg parses the reconstructed block to exactly the same
-    /// session key: it only scans past `PS` to the `0x00` separator, and the
-    /// padding bytes are random by definition, so their values carry no
-    /// meaning.
-    ///
-    /// Why this matters: a raw operation would return the decryption of *any*
-    /// input, making the daemon a full decryption oracle for anything that can
-    /// reach the gpg socket. Going through the checked path means a malformed
-    /// ciphertext is rejected rather than answered.
+    /// implementation and re-wrap its output with fresh random padding.
+    /// RSA 0.10 returns synthetic plaintext on invalid padding (implicit
+    /// rejection). GnuPG interprets the returned bytes as session-key data
+    /// and checks them in the context of the encrypted OpenPGP message.
     pub fn decrypt_session_key_block(&self, ciphertext_be: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
         use rand::Rng;
         let key = self.to_rsa_private_key()?;
-        // Checked, constant-time PKCS#1 v1.5 decryption — this is the part that
-        // must not be hand-rolled or bypassed.
         let session_key = Zeroizing::new(key.decrypt(rsa::Pkcs1v15Encrypt, ciphertext_be).ok()?);
 
         // Re-wrap. libgcrypt serialises the block as an unsigned MPI, so the
@@ -355,22 +345,9 @@ impl LoadedRsaKey {
         Some(Zeroizing::new(block))
     }
 
-    /// Rebuild an `rsa::RsaPrivateKey` from the stored components.
-    ///
-    /// `from_components` recomputes and validates the CRT parameters, so a
-    /// malformed packet fails here rather than producing garbage signatures.
-    fn to_rsa_private_key(&self) -> Option<rsa::RsaPrivateKey> {
-        use rsa::BigUint;
-        rsa::RsaPrivateKey::from_components(
-            BigUint::from_bytes_be(&self.n),
-            BigUint::from_bytes_be(&self.e),
-            BigUint::from_bytes_be(&self.d),
-            vec![
-                BigUint::from_bytes_be(&self.p),
-                BigUint::from_bytes_be(&self.q),
-            ],
-        )
-        .ok()
+    /// Rebuild and validate the RSA key from the stored components.
+    fn to_rsa_private_key(&self) -> Option<rsa::PrivateKey> {
+        crate::rsa_key::from_components(&self.n, &self.e, &self.d, &self.p, &self.q)
     }
 }
 
@@ -1338,7 +1315,7 @@ mod rsa_tests {
 
     #[test]
     fn rsa_signature_verifies_under_the_public_key() {
-        use rsa::signature::Verifier as _;
+        use signature::Verifier as _;
 
         let keys = parse_gpg_export(RSA_EXPORT, "rsa-fixture").expect("parse");
         let LoadedGpgKey::Rsa(k) = &keys[0] else {
@@ -1354,9 +1331,9 @@ mod rsa_tests {
 
         // Verify with an independently reconstructed public key, so this
         // checks the signature rather than just that signing returned bytes.
-        let public = rsa::RsaPublicKey::new(
-            rsa::BigUint::from_bytes_be(&k.n),
-            rsa::BigUint::from_bytes_be(&k.e),
+        let public = rsa::PublicKey::new(
+            rsa::BoxedUint::from_be_slice_vartime(&k.n),
+            rsa::BoxedUint::from_be_slice_vartime(&k.e),
         )
         .expect("public key");
         let vk = rsa::pkcs1v15::VerifyingKey::<sha2::Sha256>::new(public);

@@ -27,6 +27,7 @@ pub mod idle;
 pub mod ipc;
 pub mod materialize;
 pub mod protocol;
+mod rsa_key;
 /// The daemon itself, as a library: `troved` runs [`server::serve`].
 pub mod server;
 /// Single-instance daemon lock (Unix only; Windows uses named-pipe

@@ -8,7 +8,7 @@ use trove_core::Database;
 use troved::handler::load_ssh_keys_from_database;
 
 fn encrypted_key(passphrase: &str) -> Vec<u8> {
-    let mut rng = ssh_key::rand_core::UnwrapErr(ssh_key::getrandom::SysRng);
+    let mut rng = rand_core::UnwrapErr(ssh_key::getrandom::SysRng);
     let pk = ssh_key::PrivateKey::random(&mut rng, ssh_key::Algorithm::Ed25519)
         .expect("random key")
         .encrypt(&mut ssh_key::getrandom::SysRng, passphrase)
