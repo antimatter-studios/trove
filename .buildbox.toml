@@ -1,0 +1,25 @@
+# Builds that run in pinned buildbox images, the same way on any x86-64 machine
+# with Docker: a pipeline runner or the homelab.
+#   buildbox run ios      Trove for iPhone, unsigned (trove-app/build/ios/device/Trove.app)
+# See https://git.antimatter-studios.com/antimatter-studios/buildbox
+
+[images]
+# The tag is a hash of the image's definition (x86-64). It carries Swift, xtool,
+# rcodesign, and Rust with the iOS targets, a cc that is clang, and accord.
+swift = "git.antimatter-studios.com/antimatter-studios/buildbox-apple-swift:61306ff0705753cf"
+
+[targets.ios]
+image = "swift"
+run = "trove-app/scripts/ios/build.sh"
+outputs = ["trove-app/build/ios/device/Trove.app"]
+env = { IOS_PLATFORM = "device" }
+
+# xtool's Darwin SDK for the x86-64 Linux hosts builds run on (pipeline
+# runners and the homelab).
+[[targets.ios.sdks]]
+package = "apple-sdk-xtool-linux-x86_64"
+version = "27.2"
+file = "darwin.xtoolsdk.tar.xz"
+sha256 = "b90b7dc2cb290ce5cbbae9d434ba463831a888e6abd29d1237bfc11f71a98868"
+env = "XTOOL_SDK"
+install = "xtool"
