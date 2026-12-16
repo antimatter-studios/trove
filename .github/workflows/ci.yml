@@ -273,6 +273,11 @@ jobs:
     # Licences, bans and sources per deny.toml. Advisories stay with the
     # Audit job. The desktop crate has its own lockfile, so it's checked
     # separately against the same policy.
+    #
+    # cargo-deny is installed with cargo rather than through
+    # EmbarkStudios/cargo-deny-action: that action builds its image from
+    # Docker Hub's `rust`, and Docker Hub rate-limits GitHub's runner IPs
+    # (HTTP 401/429), failing the check before cargo-deny runs.
     strategy:
       fail-fast: false
       matrix:
@@ -285,15 +290,27 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: cargo deny
-        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+      - name: Install Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          manifest-path: ${{ matrix.manifest }}
-          command: check bans licenses sources
-          arguments: --config deny.toml
-          # The action image's own cargo predates multi-line inline tables
-          # (troved's windows-sys dependency) and can't read the manifests.
-          rust-version: stable
+          key: ubuntu-latest-deny-${{ hashFiles('**/Cargo.lock') }}
+          shared-key: deny
+          # Cache the cargo-deny build and crates across runs.
+          cache-all-crates: true
+
+      - name: Install cargo-deny
+        run: |
+          if ! command -v cargo-deny >/dev/null 2>&1; then
+            cargo install --locked cargo-deny
+          fi
+
+      - name: cargo deny
+        run: |
+          cargo deny --manifest-path "${{ matrix.manifest }}" --config deny.toml \
+            check bans licenses sources
 
   semver:
     name: Semver (trove-core)
