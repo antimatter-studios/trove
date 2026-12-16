@@ -1,0 +1,26 @@
+# Builds that run in pinned buildbox images, the same way on any machine: a
+# pipeline runner, the homelab, or Docker on a Mac.
+#   buildbox run ios      Trove for iPhone, unsigned (trove-app/build/ios/device/Trove.app)
+# See https://git.antimatter-studios.com/antimatter-studios/buildbox
+
+[images]
+# The tag is a hash of the image's definition; it serves x86-64 and arm64.
+swift = "git.antimatter-studios.com/antimatter-studios/buildbox-apple-swift:b44607108384732c"
+
+[targets.ios]
+image = "swift"
+run = "trove-app/scripts/ios/build.sh"
+outputs = ["trove-app/build/ios/device/Trove.app"]
+# The image caches /root/.cache between runs; keep the Rust toolchain and the
+# Cargo registry there so only the first build downloads them.
+env = { CARGO_HOME = "/root/.cache/cargo", RUSTUP_HOME = "/root/.cache/rustup", IOS_PLATFORM = "device" }
+
+# xtool's Darwin SDK for an x86-64 Linux host (pipelines and the homelab). An
+# arm64 host needs the apple-sdk-xtool-linux-arm64 package instead.
+[[targets.ios.sdks]]
+package = "apple-sdk-xtool-linux-x86_64"
+version = "27.2"
+file = "darwin.xtoolsdk.tar.xz"
+sha256 = "b90b7dc2cb290ce5cbbae9d434ba463831a888e6abd29d1237bfc11f71a98868"
+env = "XTOOL_SDK"
+install = "xtool"

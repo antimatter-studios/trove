@@ -2,6 +2,7 @@ mod biometric;
 mod commands;
 
 use commands::{AppState, DatabaseState};
+#[cfg(desktop)]
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -21,21 +22,9 @@ pub fn run() {
             // System tray: the Trove icon in the menu bar / system tray, with a
             // small menu. Additive — it does not change the window's close
             // behavior. Uses the app's own window icon so it tracks the bundle.
-            let show = MenuItem::with_id(app, "show", "Show Trove", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit Trove", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &quit])?;
-            let mut tray = TrayIconBuilder::new()
-                .tooltip("Trove")
-                .menu(&menu)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => reveal(app),
-                    "quit" => app.exit(0),
-                    _ => {}
-                });
-            if let Some(icon) = app.default_window_icon() {
-                tray = tray.icon(icon.clone());
-            }
-            tray.build(app)?;
+            // Desktop only: iOS and Android have no tray.
+            #[cfg(desktop)]
+            build_tray(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -94,7 +83,29 @@ pub fn run() {
         .expect("error while running tauri application");
 }
 
+/// The menu-bar / system-tray icon with its Show and Quit menu.
+#[cfg(desktop)]
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "Show Trove", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Trove", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let mut tray = TrayIconBuilder::new()
+        .tooltip("Trove")
+        .menu(&menu)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => reveal(app),
+            "quit" => app.exit(0),
+            _ => {}
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
 /// Reveal and focus the app's primary window (label-agnostic).
+#[cfg(desktop)]
 fn reveal<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if let Some((_, w)) = app.webview_windows().iter().next() {
         let _ = w.show();
