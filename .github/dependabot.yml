@@ -19,7 +19,7 @@ updates:
     directories:
       - "/"
       - "/crates/troved/fuzz"
-      - "/trove-desktop/src-tauri"
+      - "/trove-app/src-tauri"
     schedule:
       interval: "weekly"
     groups:
@@ -41,7 +41,7 @@ updates:
       - dependency-name: "keepass"
 
   - package-ecosystem: "npm"
-    directory: "/trove-desktop"
+    directory: "/trove-app"
     schedule:
       interval: "weekly"
     groups:

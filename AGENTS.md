@@ -8,7 +8,7 @@ dependencies have new releases, and update whenever we can.
 - **Check at the start of each task.** Look for new releases in every manifest:
   - `Cargo.toml` and the crates under `crates/`
   - `crates/keepass-spec-tests/Cargo.toml` and `crates/troved/fuzz/Cargo.toml`
-  - `trove-desktop/src-tauri/Cargo.toml` and `trove-desktop/package.json`
+  - `trove-app/src-tauri/Cargo.toml` and `trove-app/package.json`
 - **Update to the latest version, including major versions.** Do the migration
   work a new version needs. Do not stay on an old version only because updating
   takes effort.

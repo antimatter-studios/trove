@@ -299,7 +299,7 @@ jobs:
             args: ""
     defaults:
       run:
-        working-directory: trove-desktop
+        working-directory: trove-app
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -310,7 +310,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: trove-desktop/package-lock.json
+          cache-dependency-path: trove-app/package-lock.json
 
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
@@ -318,7 +318,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: trove-desktop/src-tauri
+          workspaces: trove-app/src-tauri
           key: release-desktop-${{ matrix.label }}
 
       - name: Install Linux dependencies
@@ -401,7 +401,7 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
-          projectPath: trove-desktop
+          projectPath: trove-app
           args: ${{ matrix.args }}
 
       # tauri-action notarizes and staples Trove.app before it builds the DMG,
@@ -434,7 +434,7 @@ jobs:
         if: matrix.label != 'macos-universal' || steps.signing.outputs.have_cert != 'true'
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         with:
-          projectPath: trove-desktop
+          projectPath: trove-app
           args: ${{ matrix.args }}
 
       - name: Collect distributable bundles
@@ -451,7 +451,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.label }}
-          path: trove-desktop/bundles/*
+          path: trove-app/bundles/*
           if-no-files-found: error
           retention-days: 1
 

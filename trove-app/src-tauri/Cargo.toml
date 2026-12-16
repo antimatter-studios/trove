@@ -1,5 +1,5 @@
 [package]
-name = "trove-desktop"
+name = "trove-app"
 version = "0.27.1"
 description = "Trove — a desktop database manager"
 authors = ["Chris Thomas"]
@@ -10,8 +10,16 @@ edition = "2021"
 [lib]
 # The `_lib` suffix keeps the lib name distinct from the bin name; without it
 # the two collide on Windows (rust-lang/cargo#8519).
-name = "trove_desktop_lib"
+name = "trove_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+# The package was renamed from trove-desktop to trove-app when the app gained an
+# iOS build. The executable keeps its old name: the Linux .desktop launcher and
+# the Windows installer's shortcuts and upgrade detection point at it, so
+# renaming it would strand existing installs.
+[[bin]]
+name = "trove-desktop"
+path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -81,5 +89,10 @@ block2 = "0.6"
 security-framework = "3"
 
 # Same keepass-rs fork as the root workspace; keep the two pins identical.
+# Its own workspace root, so cargo stops here rather than walking up into an
+# enclosing checkout (a git worktree nested inside another clone of this repo).
+# The root Cargo.toml's `exclude` alone does not stop that walk.
+[workspace]
+
 [patch.crates-io]
 keepass = { git = "https://github.com/antimatter-studios/keepass-rs", tag = "trove-v0.17.0-fix-entry-fields-after-other-elements.1" }
