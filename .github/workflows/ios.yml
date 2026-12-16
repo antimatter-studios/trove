@@ -1,0 +1,103 @@
+name: iOS CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Trigger on every PR to main so the build reports a skipped check when irrelevant.
+  changes:
+    name: Detect iOS changes
+    runs-on: ubuntu-latest
+    outputs:
+      ios: ${{ steps.filter.outputs.ios }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          token: '' # Use the local git diff with contents: read.
+          filters: |
+            ios:
+              - 'trove-app/**'
+              - 'crates/trove-core/**'
+              - 'crates/troved/**'
+              - '.buildbox.toml'
+              - '.github/workflows/ios.yml'
+
+  build:
+    name: Build unsigned iOS app
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: ubuntu-24.04
+    container:
+      # Keep this image in sync with images.swift in .buildbox.toml.
+      image: git.antimatter-studios.com/antimatter-studios/buildbox-apple-swift:b44607108384732c
+      credentials:
+        username: buildbox
+        password: ${{ secrets.APPLE_SDK_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # The private SDK download also lives in /root/.cache. Cache only the build tools.
+          path: |
+            /root/.cache/cargo
+            /root/.cache/rustup
+            /root/.cache/org.swift.swiftpm
+          key: ios-${{ runner.arch }}-${{ hashFiles('.buildbox.toml', 'Cargo.lock', 'trove-app/src-tauri/Cargo.lock', 'trove-app/package-lock.json') }}
+
+      - name: Build Trove.app
+        env:
+          APPLE_SDK_TOKEN: ${{ secrets.APPLE_SDK_TOKEN }}
+          # GitHub Actions sets HOME to /github/home in job containers.
+          HOME: /root
+        run: buildbox run ios --in-container
+
+      - name: Verify iOS SDK load command
+        shell: bash
+        run: |
+          /usr/bin/llvm-objdump --macho --private-headers trove-app/build/ios/device/Trove.app/Trove |
+            awk '
+              $1 == "Load" && $2 == "command" { in_build_version = 0 }
+              $1 == "cmd" && $2 == "LC_BUILD_VERSION" {
+                in_build_version = 1
+                build_versions++
+              }
+              in_build_version && $1 == "platform" { platform = $2 }
+              in_build_version && $1 == "sdk" { sdk = $2 }
+              in_build_version && $1 == "minos" { minos = $2 }
+              END {
+                printf "LC_BUILD_VERSION: platform=%s sdk=%s minos=%s\n", platform, sdk, minos
+                sub(/(\.0)+$/, "", sdk)
+                sub(/(\.0)+$/, "", minos)
+                if (build_versions != 1 || platform != "ios" ||
+                    sdk !~ /^[0-9]+(\.[0-9]+)*$/ || minos !~ /^[0-9]+(\.[0-9]+)*$/ ||
+                    (sdk "") == (minos "")) {
+                  print "::error::Expected an iOS LC_BUILD_VERSION with an SDK version distinct from minos"
+                  exit 1
+                }
+              }'
+
+      - name: Zip Trove.app
+        working-directory: trove-app/build/ios/device
+        run: python3 -m zipfile -c Trove.app.zip Trove.app
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: trove-app/build/ios/device/Trove.app.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
