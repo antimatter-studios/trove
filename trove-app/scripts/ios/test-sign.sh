@@ -35,7 +35,7 @@ mismatch_path.write_bytes(plistlib.dumps(profile))
 PY
 
 # An unsigned arm64 iOS executable, encoded with gzip -n -9 and base64.
-# Built with Clang and LLD 19. The image's ld64.lld cannot link for iOS.
+# Committed prebuilt so this test needs neither the Apple SDK nor an iOS linker.
 #   printf 'int main(void) { return 0; }\n' |
 #     clang -target arm64-apple-ios15.0 -fuse-ld=lld -nostdlib -Wl,-e,_main \
 #       -Wl,-no_adhoc_codesign -x c - -o Trove
