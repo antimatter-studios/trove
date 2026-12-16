@@ -4453,23 +4453,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "trove-core"
-version = "0.27.1"
-dependencies = [
- "base32",
- "chrono",
- "hmac 0.13.0",
- "keepass 0.17.0",
- "quick-xml",
- "sha1 0.11.0",
- "sha2 0.11.3",
- "thiserror 2.0.21",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "trove-desktop"
+name = "trove-app"
 version = "0.27.1"
 dependencies = [
  "base64 0.23.1",
@@ -4487,6 +4471,22 @@ dependencies = [
  "trove-core",
  "troved",
  "zxcvbn",
+]
+
+[[package]]
+name = "trove-core"
+version = "0.27.1"
+dependencies = [
+ "base32",
+ "chrono",
+ "hmac 0.13.0",
+ "keepass 0.17.0",
+ "quick-xml",
+ "sha1 0.11.0",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "uuid",
+ "zeroize",
 ]
 
 [[package]]

@@ -438,7 +438,7 @@ Two traps:
    sets `XDG_RUNTIME_DIR`, the terminal uses it and the GUI app (which never
    reads your shell profile) falls back to `TMPDIR`. They then talk to different
    sockets and neither sees the other's daemon. This matters directly for
-   trove-desktop hosting the daemon — it needs a launch-context-independent path.
+   trove-app hosting the daemon — it needs a launch-context-independent path.
 2. **The `UID` fallback is not what it looks like.** The `$TMPDIR` fallback uses
    `std::env::var("UID")`, but `UID` is a *shell* parameter and is not normally
    exported, so it resolves to `0` and the path becomes `trove-0.sock`. On macOS
@@ -453,7 +453,7 @@ Two traps:
 on `$PATH`. Inside a Finder-launched `.app` none of those work: launchd's `PATH`
 has no `/opt/homebrew/bin` or `~/.cargo/bin`.
 
-This is moot if trove-desktop **hosts** the daemon in-process rather than
+This is moot if trove-app **hosts** the daemon in-process rather than
 spawning one — which is the current plan — but it's a live trap for any code path
 that shells out to `troved` from a bundled app.
 

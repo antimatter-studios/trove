@@ -42,4 +42,4 @@ converting back to kdbx4 is always possible.
   in v0.3.0; see [windows.md](windows.md).
 - **The GUI.** The first plan was SwiftUI on the Mac, with Windows and Linux
   later. One Tauri app for all three shipped in v0.5.0 instead
-  ([trove-desktop](../trove-desktop/)).
+  ([trove-app](../trove-app/)).

@@ -43,7 +43,7 @@ tasks:
 
   desktop:
     desc: Run the Tauri desktop app
-    dir: trove-desktop
+    dir: trove-app
     cmds: ['cargo tauri dev']
 
   sweep:
