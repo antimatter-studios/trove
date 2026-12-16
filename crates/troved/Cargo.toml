@@ -27,7 +27,7 @@ zeroize.workspace = true
 # all of them. `encryption` decrypts passphrase-protected keys with the entry's
 # Password, as KeePassXC does.
 # 0.7 moves ECDSA to the patched crypto-bigint 0.7 stack (RUSTSEC-2026-0387).
-ssh-key = { version = "=0.7.0-rc.12", default-features = false, features = ["std", "alloc", "ed25519", "p256", "p384", "p521", "rsa", "encryption", "getrandom"] }
+ssh-key = { version = "=0.7.0", default-features = false, features = ["std", "alloc", "ed25519", "p256", "p384", "p521", "rsa", "encryption", "getrandom"] }
 signature = { version = "3", default-features = false }
 # Used directly for PEM decoding, GPG RSA, and hash selection. ssh-key's built-in
 # `Signer<Signature>` impl for `RsaKeypair` hard-codes SHA-512, but the SSH
