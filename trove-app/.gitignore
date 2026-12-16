@@ -27,3 +27,6 @@ dist-ssr
 # root .gitignore ignores *.kdbx to prevent committing real vaults; re-include
 # these known-password demo vaults so the app's vault-open flow stays testable.
 !fixtures/*.kdbx
+
+# iOS builds made by scripts/ios/build.sh
+/build
