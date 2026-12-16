@@ -1,4 +1,4 @@
-# trove-desktop
+# trove-app
 
 A desktop database manager — the GUI front-end for [`trove-core`](https://github.com/antimatter-studios/trove).
 

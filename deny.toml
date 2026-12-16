@@ -1,7 +1,7 @@
 # cargo-deny policy: licences, bans and sources. Advisories are checked by
 # `cargo audit` in the same CI job, so they are not repeated here.
 # CI runs this against the workspace and, with `--manifest-path`, against
-# trove-desktop/src-tauri, which has its own lockfile.
+# trove-app/src-tauri, which has its own lockfile.
 
 [graph]
 all-features = true

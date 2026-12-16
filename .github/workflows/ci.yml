@@ -237,7 +237,7 @@ jobs:
           - graph: workspace
             manifest: Cargo.toml
           - graph: desktop
-            manifest: trove-desktop/src-tauri/Cargo.toml
+            manifest: trove-app/src-tauri/Cargo.toml
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

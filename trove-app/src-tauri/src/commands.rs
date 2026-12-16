@@ -3153,7 +3153,7 @@ mod tests {
         let seq = SEQ.fetch_add(1, Ordering::Relaxed);
         let mut dir = std::env::temp_dir();
         dir.push(format!(
-            "trove-desktop-test-{}-{}-{:?}",
+            "trove-app-test-{}-{}-{:?}",
             std::process::id(),
             seq,
             std::time::SystemTime::now()
