@@ -1306,8 +1306,20 @@ fn is_standard_field(key: &str) -> bool {
     matches!(key, "Title" | "UserName" | "Password" | "URL" | "Notes")
 }
 
-/// Custom fields the editor shows and reconciles on save. Reserved fields
-/// hold app metadata, attachment settings, passkeys, or the one-time code secret.
+/// Whether a custom field is one the user owns and the UI shows.
+///
+/// `_Trove*` is our own bookkeeping. `KPEX_PASSKEY_*` is a passkey, private key
+/// included, which the form has no business showing or editing. `otp` is the
+/// one-time code secret: the entry view shows the code it generates, never the
+/// secret. `Materialize.*` is not an attribute of the entry at all — it
+/// describes an attachment, and the Attachments section presents it as such;
+/// listed as an attribute it would be duplicate noise, and editable there a typo
+/// would silently stop a file being written.
+///
+/// Read and write MUST agree on this, which is why it is one function rather
+/// than two matching conditions. Saving reconciles the entry's attributes
+/// against what the form sent, so anything excluded here is invisible to the
+/// form and would be deleted on every save if the two ever drifted apart.
 fn is_user_attribute(key: &str) -> bool {
     key != OTP_FIELD
         && !key.starts_with("_Trove")
