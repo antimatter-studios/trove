@@ -35,6 +35,10 @@ base64 = "0.23"
 # Server-side password-strength scoring for the entry list (the DTO carries a
 # 0..=100 score, never the password itself).
 zxcvbn = "3"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+rqrr = "0.11.0"
+url = "2.5.9"
+percent-encoding = "2.3.2"
 
 # In the monorepo the GUI links trove-core directly from the workspace source,
 # so a core change is picked up without a crates.io publish + version bump. The
@@ -52,6 +56,8 @@ troved = { path = "../../crates/troved" }
 # Tests write entries the way KeePassXC does (protected custom fields) and read
 # the saved file back to check the Protected flags trove-core does not expose.
 keepass = { version = "0.15", features = ["save_kdbx4"] }
+qrcode = { version = "0.15.0", default-features = false, features = ["image"] }
+tempfile = "3.27.0"
 
 # Argon2 is deliberately CPU-heavy, and unoptimised it is ~10x slower still: a
 # debug build took 11.4s to open a database the release CLI opens in ~1.5s. That

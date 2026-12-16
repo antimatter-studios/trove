@@ -129,6 +129,11 @@ export function removeCustomAttribute(id, entryId, name) {
   return invoke('remove_custom_attribute', { id, entryId, name });
 }
 
+export const decodeTotpQr = (path) => invoke('decode_totp_qr', { path });
+export const parseTotpUri = (uri) => invoke('parse_totp_uri', { uri });
+export const setEntryTotp = (id, entryId, uri) =>
+  invoke('set_entry_totp', { id, entryId, uri });
+
 /* ---- Mutations (backend saves, then returns the fresh list) ---- */
 
 // save_entry(id, input) -> { entries: Vec<EntryDto>, id }
