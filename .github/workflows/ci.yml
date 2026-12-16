@@ -409,11 +409,13 @@ jobs:
   # be renamed, split into a matrix or path-filtered without stranding a merge.
   # It fails when any job failed or was cancelled; a job skipped by its own
   # condition is fine. On a draft (gate succeeded, run=false) it skips like
-  # everything else; if the gate itself fails, it runs and fails.
+  # everything else; if the gate itself fails, it runs and fails. It stays out
+  # of a run that was cancelled (a newer push or leaving draft replaces runs
+  # in progress), which always() would not.
   result:
     name: CI
     needs: [pipeline-gate, test, build-windows, clippy, fmt, fuzz-lock, deny, semver, audit]
-    if: always() && (needs.pipeline-gate.result != 'success' || needs.pipeline-gate.outputs.run == 'true')
+    if: ${{ !cancelled() && (needs.pipeline-gate.result != 'success' || needs.pipeline-gate.outputs.run == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Every job succeeded or was skipped by its own condition
