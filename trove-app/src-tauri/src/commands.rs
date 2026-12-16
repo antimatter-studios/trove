@@ -34,8 +34,10 @@ use zxcvbn::zxcvbn;
 
 mod lifecycle;
 mod revisions;
+mod totp_import;
 pub use lifecycle::*;
 pub use revisions::*;
+pub use totp_import::*;
 
 /// Basename of the JSON file (in the app config dir) that persists the
 /// registered database set as a list of `{path, name}`.
@@ -3190,7 +3192,7 @@ mod tests {
     }
 
     /// Create a throwaway unlocked database in a unique temp dir.
-    fn temp_database() -> (Database, PathBuf) {
+    pub(super) fn temp_database() -> (Database, PathBuf) {
         // A process-wide counter guarantees a unique dir per test even when two
         // tests start within the same clock tick — otherwise concurrent saves to
         // a shared path race on the atomic write-then-rename (os error 2).

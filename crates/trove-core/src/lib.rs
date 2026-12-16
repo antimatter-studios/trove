@@ -361,6 +361,68 @@ fn otp_param<'a>(uri: &'a str, name: &str) -> Option<&'a str> {
         .map(|(_, v)| v)
 }
 
+fn is_steam_totp(uri: &str) -> bool {
+    otp_param(uri, "encoder").is_some_and(|encoder| encoder.eq_ignore_ascii_case("steam"))
+}
+
+fn checked_totp_uri(uri: &str) -> Result<keepass::db::TOTP> {
+    refuse_hotp(uri)?;
+    let totp = uri.parse::<keepass::db::TOTP>().map_err(|e| match e {
+        // KeePass includes the supplied value in this error. Keep it out
+        // of diagnostics because the value could contain the secret.
+        keepass::db::TOTPError::BadAlgorithm(_) => {
+            Error::Totp("unsupported TOTP algorithm".to_string())
+        }
+        _ => Error::Totp(format!("invalid otpauth URI: {e}")),
+    })?;
+    // totp-lite divides by the period and computes 10^digits as a u64.
+    if totp.period == 0 || !(1..=19).contains(&totp.digits) {
+        return Err(Error::Totp(
+            "TOTP needs a positive period and 1 to 19 digits".to_string(),
+        ));
+    }
+    if zeroize::Zeroizing::new(totp.get_secret()).is_empty() {
+        return Err(Error::Totp("TOTP secret is empty".to_string()));
+    }
+    Ok(totp)
+}
+
+/// Non-secret settings of a URI accepted by [`Database::set_totp_uri`].
+#[non_exhaustive]
+pub struct TotpUriParameters {
+    /// Issuer supplied in the URI's query parameters, if present.
+    pub issuer: Option<String>,
+    /// Number of characters in the generated code.
+    pub digits: u32,
+    /// Duration of a code in seconds.
+    pub period: u64,
+    /// Hash algorithm used to generate the code.
+    pub algorithm: &'static str,
+    /// Whether the code uses Steam Guard's alphabet.
+    pub steam: bool,
+}
+
+/// Validate a TOTP URI and describe the codes it will generate.
+pub fn totp_uri_parameters(uri: &str) -> Result<TotpUriParameters> {
+    use keepass::db::TOTPAlgorithm;
+
+    let mut totp = checked_totp_uri(uri)?;
+    let steam = is_steam_totp(uri);
+    let algorithm = match (&totp.algorithm, steam) {
+        (_, true) | (TOTPAlgorithm::Sha1, false) => "SHA1",
+        (TOTPAlgorithm::Sha256, false) => "SHA256",
+        (TOTPAlgorithm::Sha512, false) => "SHA512",
+        _ => return Err(Error::Totp("unsupported TOTP algorithm".to_string())),
+    };
+    Ok(TotpUriParameters {
+        issuer: totp.issuer.take(),
+        digits: if steam { 5 } else { totp.digits },
+        period: totp.period,
+        algorithm,
+        steam,
+    })
+}
+
 /// A Steam Guard code: RFC 6238 with HMAC-SHA1, but the truncated value is
 /// written as five characters from Steam's 26-letter alphabet rather than as
 /// decimal digits. Matches KeePassXC's `encoder=steam`.
@@ -2952,7 +3014,7 @@ impl Database {
             return Err(Error::NoTotp(id.0.clone()));
         };
         refuse_hotp(uri)?;
-        let steam = otp_param(uri, "encoder").is_some_and(|e| e.eq_ignore_ascii_case("steam"));
+        let steam = is_steam_totp(uri);
         let totp = entry.get_otp().map_err(|e| Error::Totp(e.to_string()))?;
         // The underlying generator divides by the period and computes 10^digits.
         if totp.period == 0 || !(1..=19).contains(&totp.digits) {
@@ -2975,9 +3037,7 @@ impl Database {
     /// parses as a TOTP spec first so garbage never lands in the database. The
     /// field is stored Protected (KeePassXC's own treatment).
     pub fn set_totp_uri(&mut self, id: &EntryId, uri: &str) -> Result<()> {
-        refuse_hotp(uri)?;
-        uri.parse::<keepass::db::TOTP>()
-            .map_err(|e| Error::Totp(format!("invalid otpauth URI: {e}")))?;
+        checked_totp_uri(uri)?;
         self.set_field(id, "otp", uri)
     }
 
