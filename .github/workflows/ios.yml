@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       # Keep this image in sync with images.swift in .buildbox.toml.
-      image: git.antimatter-studios.com/antimatter-studios/buildbox-apple-swift:b44607108384732c
+      image: git.antimatter-studios.com/antimatter-studios/buildbox-apple-swift:61306ff0705753cf
       credentials:
         username: buildbox
         password: ${{ secrets.APPLE_SDK_TOKEN }}
@@ -54,8 +54,8 @@ jobs:
         with:
           # The private SDK download also lives in /root/.cache. Cache only the build tools.
           path: |
-            /root/.cache/cargo
-            /root/.cache/rustup
+            /opt/rust/cargo/registry
+            /opt/rust/cargo/git
             /root/.cache/org.swift.swiftpm
           key: ios-${{ runner.arch }}-${{ hashFiles('.buildbox.toml', 'Cargo.lock', 'trove-app/src-tauri/Cargo.lock', 'trove-app/package-lock.json') }}
 

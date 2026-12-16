@@ -29,11 +29,6 @@ platform=${IOS_PLATFORM:-device}
 out=${OUT:-$app_dir/build/ios/$platform}
 min_ios=15.0
 
-# Pinned tools that are not in the image yet, installed once into the Cargo
-# home (a cache volume under buildbox).
-rust_toolchain=1.100.1
-accord_rev=405ddf992c5837e55b51b41cb742f165e1bfe378 # dine-accord v2.4.0
-
 case $platform in
   device)
     rust_target=aarch64-apple-ios swift_triple=arm64-apple-ios clang_target=arm64-apple-ios$min_ios
@@ -53,28 +48,14 @@ clang_dir=$(ls -d "$toolchain"/usr/lib/clang/* | sort -V | tail -1)
 step() { printf '\n==> %s\n' "$*"; }
 
 step "Tools"
-export CARGO_HOME=${CARGO_HOME:-$HOME/.cargo} RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}
-export PATH=$CARGO_HOME/bin:$PATH
-# The image has clang but no `cc`: host-side Rust (build scripts, proc macros,
-# the tools below) links with clang.
-host_linker_var=CARGO_TARGET_$(uname -m | tr a-z A-Z)_UNKNOWN_LINUX_GNU_LINKER
-export "$host_linker_var=clang" CC=clang CXX=clang++
-if ! command -v rustup >/dev/null; then
-  host=$(uname -m)-unknown-linux-gnu
-  tmp=$(mktemp -d)
-  curl -fsSL -o "$tmp/rustup-init" "https://static.rust-lang.org/rustup/dist/$host/rustup-init"
-  echo "$(curl -fsSL "https://static.rust-lang.org/rustup/dist/$host/rustup-init.sha256" | cut -d' ' -f1)  $tmp/rustup-init" | sha256sum --check --quiet
-  chmod +x "$tmp/rustup-init"
-  "$tmp/rustup-init" -y -q --no-modify-path --profile minimal --default-toolchain none
-  rm -rf "$tmp"
-fi
-rustup toolchain install "$rust_toolchain" --profile minimal --target "$rust_target" >/dev/null
-export RUSTUP_TOOLCHAIN=$rust_toolchain
-if ! command -v accord >/dev/null || [ "$(cat "$CARGO_HOME/.accord-rev" 2>/dev/null)" != "$accord_rev" ]; then
-  CARGO_TARGET_DIR=$(mktemp -d) cargo install --quiet --locked --force \
-    --git https://github.com/MiloLug/dine-accord --rev "$accord_rev" --root "$CARGO_HOME"
-  echo "$accord_rev" > "$CARGO_HOME/.accord-rev"
-fi
+# Rust with the iOS targets, a cc that is clang, and accord all come from the
+# buildbox-apple-swift image (pinned in .buildbox.toml); fail early, with the
+# reason, when run anywhere that lacks them.
+for tool in cargo rustup accord clang llvm-ar; do
+  command -v "$tool" >/dev/null || { echo "$tool not found: run this in the buildbox-apple-swift image ('buildbox run ios')" >&2; exit 1; }
+done
+rustup target list --installed | grep -qx "$rust_target" ||
+  { echo "Rust target $rust_target is not installed" >&2; exit 1; }
 # Answers the xcrun questions build scripts ask, from xtool's SDK.
 mkdir -p "$out/tools"
 cat > "$out/tools/xcrun" <<EOF
