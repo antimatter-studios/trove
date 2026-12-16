@@ -29,3 +29,15 @@ it has everything Trove needs.
 `crates/keepass-spec-tests` pins old `keepass` releases on purpose, to test
 compatibility with databases those versions wrote. Do not update these pins. The
 rest of that crate's dependencies follow the policy above.
+
+## Pull requests
+
+- **Open every pull request as a draft** (`gh pr create --draft`). A draft runs
+  no pipeline: each workflow's first job, *Pipeline gate*, stops every other
+  job while the PR is a draft.
+- **Mark it ready only when CI should run**: rebase it on `main`, run the tests
+  locally, then `gh pr ready`. That starts the pipelines, and every later push
+  runs them again. `gh pr ready --undo` stops them.
+- **To run the pipeline on a draft anyway**, add the label `run-pipeline:true`
+  (`gh pr edit <n> --add-label run-pipeline:true`). Adding it starts a run, and
+  pushes run while it stays on.

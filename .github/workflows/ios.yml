@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # ready_for_review runs a PR the moment it leaves draft; labeled lets
+    # the run-pipeline:true label start a draft's pipeline.
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+  # The merge queue tests each PR combined with the latest main before it
+  # merges; the gate always runs it.
+  merge_group:
 
 permissions:
   contents: read
@@ -14,9 +20,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Runs first; every other job needs it. A draft pull request runs nothing
+  # unless it carries the `run-pipeline:true` label. Pushes to main, manual
+  # runs and the merge queue always run. Only a draft can be held back: a run
+  # whose jobs all skip would report success over an earlier failure, and
+  # GitHub never merges a draft, so a ready PR always gets the full pipeline
+  # (adding any label to one reruns it).
+  pipeline-gate:
+    name: Pipeline gate
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - id: decide
+        env:
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+          DRAFT: ${{ github.event.pull_request.draft == true }}
+          OVERRIDE: ${{ contains(github.event.pull_request.labels.*.name, 'run-pipeline:true') }}
+        run: |
+          if [ "$IS_PR" = true ] && [ "$DRAFT" = true ] && [ "$OVERRIDE" != true ]; then
+            echo "Draft pull request without the run-pipeline:true label: the pipeline does not run."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   # Trigger on every PR to main so the build reports a skipped check when irrelevant.
   changes:
     name: Detect iOS changes
+    needs: pipeline-gate
+    if: needs.pipeline-gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     outputs:
       ios: ${{ steps.filter.outputs.ios }}
