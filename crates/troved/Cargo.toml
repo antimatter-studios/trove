@@ -87,10 +87,9 @@ objc2 = "0.6"
 block2 = "0.6"
 
 [target.'cfg(windows)'.dependencies.windows-sys]
-version = "0.61"
+version = "0.101"
 features = [
     "Win32_Foundation",
-    "Win32_Security",
     "Win32_Security_Authorization",
 ]
 
