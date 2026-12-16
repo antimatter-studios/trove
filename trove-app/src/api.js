@@ -107,9 +107,13 @@ export function getField(id, entryId, field) {
   return invoke('get_field', { id, entryId, field });
 }
 
-// get_entry_detail(id, entryId) -> { notes, fields: [{k,v}], password }
+// get_entry_detail(id, entryId) -> { notes, fields: [{k,v}], password, hasTotp }
 export function getEntryDetail(id, entryId) {
   return invoke('get_entry_detail', { id, entryId });
+}
+
+export function getTotp(id, entryId) {
+  return invoke('get_totp', { id, entryId });
 }
 
 export const getEntryRevisions = (id, entryId) => invoke('get_entry_revisions', { id, entryId });

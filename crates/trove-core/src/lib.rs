@@ -2954,6 +2954,10 @@ impl Database {
         refuse_hotp(uri)?;
         let steam = otp_param(uri, "encoder").is_some_and(|e| e.eq_ignore_ascii_case("steam"));
         let totp = entry.get_otp().map_err(|e| Error::Totp(e.to_string()))?;
+        // The underlying generator divides by the period and computes 10^digits.
+        if totp.period == 0 || !(1..=19).contains(&totp.digits) {
+            return Err(Error::Totp("invalid TOTP period or digit count".into()));
+        }
         let code = totp.value_at(unix_secs);
         let code_text = if steam {
             steam_code(&totp.get_secret(), totp.period, unix_secs)?
