@@ -88,11 +88,11 @@ objc2 = "0.6"
 block2 = "0.6"
 security-framework = "3"
 
-# Same keepass-rs fork as the root workspace; keep the two pins identical.
 # Its own workspace root, so cargo stops here rather than walking up into an
 # enclosing checkout (a git worktree nested inside another clone of this repo).
 # The root Cargo.toml's `exclude` alone does not stop that walk.
 [workspace]
 
+# Same keepass-rs fork as the root workspace; keep the two pins identical.
 [patch.crates-io]
 keepass = { git = "https://github.com/antimatter-studios/keepass-rs", tag = "trove-v0.17.0-fix-entry-fields-after-other-elements.1" }
