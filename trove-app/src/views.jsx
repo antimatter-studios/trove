@@ -273,7 +273,7 @@ function EntryList({ entries, selectedId, onSelect, title, subtitle, sort, onCyc
 }
 
 /* ============ DETAIL ============ */
-function Field({ k, value, secret, revealed, onReveal, link, onCopy, copiedKey, copyId, maskLen }) {
+function Field({ k, value, displayValue = value, secret, revealed, onReveal, link, onCopy, copiedKey, copyId, maskLen, copyTitle = "Copy", copyDisabled, children }) {
   const isCopied = copiedKey === copyId;
   const dots = typeof maskLen === "number" ? maskLen : (value ? value.length : 0);
   return (
@@ -284,8 +284,9 @@ function Field({ k, value, secret, revealed, onReveal, link, onCopy, copiedKey, 
         onClick={link ? () => onCopy(value, copyId, "url") : undefined}
         title={link ? value : undefined}
       >
-        {secret && !revealed ? "•".repeat(Math.min(18, dots)) : value}
+        {secret && !revealed ? "•".repeat(Math.min(18, dots)) : displayValue}
       </span>
+      {children}
       <div className="facts">
         {secret && (
           <button className="fact" onClick={onReveal} title={revealed ? "Hide" : "Reveal"}>
@@ -297,11 +298,77 @@ function Field({ k, value, secret, revealed, onReveal, link, onCopy, copiedKey, 
             <Icon name="external" size={16} />
           </button>
         )}
-        <button className={"fact" + (isCopied ? " copied" : "")} onClick={() => onCopy(value, copyId, secret ? "password" : k.toLowerCase())} title="Copy">
+        <button className={"fact" + (isCopied ? " copied" : "")} disabled={copyDisabled} onClick={() => onCopy(value, copyId, secret ? "password" : k.toLowerCase())} title={copyTitle}>
           <Icon name={isCopied ? "check" : "copy"} size={16} />
         </button>
       </div>
     </div>
+  );
+}
+
+function TotpField({ databaseId, entryId, onCopy, copiedKey }) {
+  const [current, setCurrent] = React.useState(null);
+  const [message, setMessage] = React.useState("Loading…");
+
+  React.useEffect(() => {
+    let active = true;
+    let timer;
+
+    async function refresh() {
+      try {
+        const result = await api.getTotp(databaseId, entryId);
+        if (!active) return;
+        if (!result) {
+          setMessage("Code unavailable");
+          return;
+        }
+
+        const { code, period, validForSecs } = result;
+        const periodMs = period * 1000;
+        // The backend reports whole seconds, and TOTP windows align to the Unix epoch.
+        // Snap to the boundary so an IPC reply crossing it cannot extend an old code.
+        const expiresAt = Math.floor((Date.now() + validForSecs * 1000) / periodMs) * periodMs;
+        function tick() {
+          const remaining = expiresAt - Date.now();
+          if (remaining <= 0) {
+            setCurrent(null);
+            timer = setTimeout(refresh, 0);
+            return;
+          }
+          setCurrent({ code, period, expiresAt, secondsLeft: Math.ceil(remaining / 1000) });
+          timer = setTimeout(tick, remaining % 1000 || 1000);
+        }
+        tick();
+      } catch {
+        if (active) setMessage("Code unavailable");
+      }
+    }
+
+    refresh();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [databaseId, entryId]);
+
+  const code = current?.code ?? "";
+  const midpoint = Math.floor(code.length / 2);
+  const formatted = /^\d{6,}$/.test(code) ? code.slice(0, midpoint) + " " + code.slice(midpoint) : code;
+  return (
+    <Field
+      k="One-time code" value={code} displayValue={formatted || message}
+      copyId={entryId + ":totp"} copiedKey={copiedKey} copyTitle="Copy one-time code" copyDisabled={!current}
+      onCopy={(value, key, kind) => {
+        if (current && Date.now() < current.expiresAt) onCopy(value, key, kind, true);
+      }}
+    >
+      {current && (
+        <span className="totp-countdown" role="timer" aria-label="Time remaining">
+          <span>{current.secondsLeft}s</span>
+          <span className="totp-bar" aria-hidden="true"><i style={{ width: (100 * current.secondsLeft / current.period) + "%" }} /></span>
+        </span>
+      )}
+    </Field>
   );
 }
 
@@ -1071,6 +1138,9 @@ function Detail({ databaseId, entry, notes, fields, password, onCopy, copiedKey,
               <span style={{ color: "var(--text-faint)", fontFamily: "var(--font-mono)", fontSize: 11 }}>{entry.strength}/100 · {entry.pwLen} chars</span>
             </div>
           </div>
+          {entry.hasTotp && (
+            <TotpField key={JSON.stringify([databaseId, entry.id, entry.modified])} databaseId={databaseId} entryId={entry.id} onCopy={onCopy} copiedKey={copiedKey} />
+          )}
           {entry.url && <div style={{ height: 8 }} />}
           {entry.url && <Field k="URL" value={entry.url} link onCopy={onCopy} copiedKey={copiedKey} copyId={entry.id + ":url"} />}
         </div>

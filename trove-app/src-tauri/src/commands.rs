@@ -45,6 +45,7 @@ const RECENTS_FILE: &str = "databases.json";
 const SETTINGS_FILE: &str = "settings.json";
 
 const FAVORITE_TAG: &str = "Favorite";
+const OTP_FIELD: &str = "otp";
 
 // --- state -----------------------------------------------------------------
 
@@ -241,6 +242,7 @@ pub struct EntryDto {
     /// Password length in characters (so the UI shows "N chars" without the
     /// password).
     pub pw_len: u16,
+    pub has_totp: bool,
     pub fav: bool,
     /// RFC3339 UTC, or `""` if unknown.
     pub created: String,
@@ -279,10 +281,34 @@ pub struct KvDto {
 #[serde(rename_all = "camelCase")]
 pub struct EntryDetailDto {
     pub notes: String,
-    /// Custom fields only (standard Title/UserName/Password/URL/Notes and any
-    /// reserved `_Trove*` key excluded).
+    /// Custom fields available to the entry editor.
     pub fields: Vec<KvDto>,
     pub password: String,
+    pub has_totp: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpDto {
+    code: String,
+    period: u64,
+    valid_for_secs: u64,
+}
+
+fn totp_result(
+    result: trove_core::Result<trove_core::TotpCode>,
+) -> Result<Option<TotpDto>, String> {
+    match result {
+        Ok(code) => Ok(Some(TotpDto {
+            code: code.code,
+            period: code.period_secs,
+            valid_for_secs: code.valid_for_secs,
+        })),
+        Err(trove_core::Error::NoTotp(_)) => Ok(None),
+        // Parser errors may contain text from the URI.
+        Err(trove_core::Error::Totp(_)) => Err("Unable to generate a one-time code".into()),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 /// Input for [`save_entry`] — a create when `entry_id` is `None`, else update.
@@ -988,6 +1014,9 @@ fn entry_dto(database: &Database, s: trove_core::EntrySummary) -> EntryDto {
     };
     let pw_len = u16::try_from(password.chars().count()).unwrap_or(u16::MAX);
     let strength = strength(&password);
+    let has_totp = database
+        .fields_with_prefix(&s.id, OTP_FIELD)
+        .is_ok_and(|fields| fields.iter().any(|field| field == OTP_FIELD));
     let (ssh_key_attachment, agent_key, policy) =
         agent_key_state(database, &s.id, &s.attachment_names);
 
@@ -1004,6 +1033,7 @@ fn entry_dto(database: &Database, s: trove_core::EntrySummary) -> EntryDto {
         entry_type,
         strength,
         pw_len,
+        has_totp,
         fav,
         created: s.created.unwrap_or_default(),
         modified: s.modified.unwrap_or_default(),
@@ -1220,8 +1250,8 @@ fn apply_save_entry(database: &mut Database, input: &EntryInput) -> Result<Entry
 /// Removal is by difference rather than by an explicit delete list, because the
 /// form is the whole truth about the attributes it can see — a row the user
 /// deleted simply is not there any more. Only keys passing
-/// [`is_user_attribute`] are ever removed, so `_Trove*` and `Materialize.*`
-/// survive a save they were never shown in.
+/// [`is_user_attribute`] are ever removed, so reserved fields such as `otp`
+/// survive the edit.
 ///
 /// A blank name is skipped rather than rejected: the form starts a new row
 /// empty, and someone who adds a row and then thinks better of it should not
@@ -1264,19 +1294,6 @@ fn apply_attributes(
     Ok(())
 }
 
-/// Whether a custom field is one the user owns and the UI shows.
-///
-/// `_Trove*` is our own bookkeeping. `KPEX_PASSKEY_*` is a passkey, private key
-/// included, which the form has no business showing or editing. `Materialize.*`
-/// is not an attribute of the entry at all — it describes an attachment, and
-/// the Attachments section presents it as such; listed as an attribute it would
-/// be duplicate noise, and editable there a typo would silently stop a file
-/// being written.
-///
-/// Read and write MUST agree on this, which is why it is one function rather
-/// than two matching conditions. Saving reconciles the entry's attributes
-/// against what the form sent, so anything excluded here is invisible to the
-/// form and would be deleted on every save if the two ever drifted apart.
 /// The five fields KDBX gives every entry, which the form already edits through
 /// their own controls.
 ///
@@ -1289,8 +1306,13 @@ fn is_standard_field(key: &str) -> bool {
     matches!(key, "Title" | "UserName" | "Password" | "URL" | "Notes")
 }
 
+/// Custom fields the editor shows and reconciles on save. Reserved fields
+/// hold app metadata, attachment settings, passkeys, or the one-time code secret.
 fn is_user_attribute(key: &str) -> bool {
-    !key.starts_with("_Trove") && !key.starts_with("Materialize.") && !is_passkey_attribute(key)
+    key != OTP_FIELD
+        && !key.starts_with("_Trove")
+        && !key.starts_with("Materialize.")
+        && !is_passkey_attribute(key)
 }
 
 /// A passkey attribute as KeePassXC's browser integration writes it
@@ -1362,18 +1384,12 @@ fn entry_detail(database: &Database, eid: &EntryId) -> Result<EntryDetailDto, St
         .map_err(|e| e.to_string())?
         .unwrap_or_default();
     let mut fields = Vec::new();
+    let mut has_totp = false;
     for k in database
         .custom_field_names(eid)
         .map_err(|e| e.to_string())?
     {
-        // custom_field_names already excludes the five standard fields; drop
-        // the reserved _Trove* keys too — they are never user attributes.
-        //
-        // `Materialize.*` is excluded for a different reason: it is not an
-        // attribute of the entry, it describes an attachment, and the
-        // Attachments section presents it as such. Listed here as well it is
-        // duplicate noise, and worse, editable in a place where a typo would
-        // silently stop a file being written.
+        has_totp |= k == OTP_FIELD;
         if !is_user_attribute(&k) {
             continue;
         }
@@ -1387,6 +1403,7 @@ fn entry_detail(database: &Database, eid: &EntryId) -> Result<EntryDetailDto, St
         notes,
         fields,
         password,
+        has_totp,
     })
 }
 
@@ -1908,6 +1925,9 @@ pub async fn get_field(
     field: String,
 ) -> Result<Option<String>, String> {
     let eid = EntryId::from_str(&entry_id).map_err(|e| format!("bad entry id: {e}"))?;
+    if field == OTP_FIELD {
+        return Err("The one-time code secret is reserved".into());
+    }
     on_database(app, id, move |v| {
         v.get_field(&eid, &field).map_err(|e| e.to_string())
     })
@@ -1923,6 +1943,20 @@ pub async fn get_entry_detail(
 ) -> Result<EntryDetailDto, String> {
     let eid = EntryId::from_str(&entry_id).map_err(|e| format!("bad entry id: {e}"))?;
     on_database(app, id, move |v| entry_detail(v, &eid)).await
+}
+
+/// Generate a code for the selected entry while its database is unlocked.
+#[tauri::command]
+pub async fn get_totp(
+    app: AppHandle,
+    id: String,
+    entry_id: String,
+) -> Result<Option<TotpDto>, String> {
+    let eid = EntryId::from_str(&entry_id).map_err(|e| format!("bad entry id: {e}"))?;
+    on_database(app, id, move |database| {
+        totp_result(database.totp_now(&eid))
+    })
+    .await
 }
 
 /// One attachment, with where it lands on disk if it asked to.
@@ -3195,6 +3229,76 @@ mod tests {
                     .collect(),
             ),
             ..input(entry_id, path)
+        }
+    }
+
+    const RFC_TOTP_URI: &str =
+        "otpauth://totp/test?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&period=30&digits=8";
+
+    #[test]
+    fn totp_result_matches_the_rfc_6238_vector() {
+        let (mut database, _p) = temp_database();
+        let eid = database.add_entry("test").unwrap();
+        database.set_totp_uri(&eid, RFC_TOTP_URI).unwrap();
+
+        let code = totp_result(database.totp_at(&eid, 59)).unwrap();
+        assert_eq!(
+            serde_json::to_value(code).unwrap(),
+            serde_json::json!({ "code": "94287082", "period": 30, "validForSecs": 1 })
+        );
+    }
+
+    #[test]
+    fn entry_without_otp_has_no_code() {
+        let (mut database, _p) = temp_database();
+        let eid = database.add_entry("test").unwrap();
+        database.set_field(&eid, "otp-note", "keep").unwrap();
+
+        assert!(totp_result(database.totp_at(&eid, 59)).unwrap().is_none());
+        assert!(!entry_detail(&database, &eid).unwrap().has_totp);
+        assert!(!build_entry_dtos(&database)[0].has_totp);
+    }
+
+    #[test]
+    fn entry_detail_hides_otp_and_saving_attributes_preserves_it() {
+        let (mut database, _p) = temp_database();
+        let eid = database.add_entry("test").unwrap();
+        database.set_totp_uri(&eid, RFC_TOTP_URI).unwrap();
+        database.set_field(&eid, "Host", "db.prod").unwrap();
+
+        let detail = entry_detail(&database, &eid).unwrap();
+        assert!(detail.has_totp);
+        assert!(build_entry_dtos(&database)[0].has_totp);
+        assert_eq!(
+            serde_json::to_value(detail).unwrap()["fields"],
+            serde_json::json!([{ "k": "Host", "v": "db.prod" }])
+        );
+
+        apply_save_entry(
+            &mut database,
+            &input_with_fields(Some(eid.to_string()), "test", &[("Host", "db.stage")]),
+        )
+        .unwrap();
+        assert_eq!(
+            database.get_field(&eid, OTP_FIELD).unwrap().as_deref(),
+            Some(RFC_TOTP_URI)
+        );
+    }
+
+    #[test]
+    fn invalid_otp_returns_an_error_without_revealing_the_uri() {
+        let (mut database, _p) = temp_database();
+        let eid = database.add_entry("test").unwrap();
+        for uri in [
+            "otpauth://totp/test?secret=JBSWY3DPEHPK3PXP&period=0",
+            "otpauth://totp/test?secret=JBSWY3DPEHPK3PXP&digits=20",
+            "otpauth://totp/test?secret=JBSWY3DPEHPK3PXP&algorithm=hidden",
+        ] {
+            database.set_field(&eid, OTP_FIELD, uri).unwrap();
+            assert!(matches!(
+                totp_result(database.totp_at(&eid, 59)),
+                Err(error) if error == "Unable to generate a one-time code"
+            ));
         }
     }
 

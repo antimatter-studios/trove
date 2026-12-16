@@ -338,17 +338,13 @@ function App() {
     }
     setClip(null);
   }, []);
-  // Copy a password: fetch it on demand (get_field), copy, run the 12s countdown
-  // toast, and actually clear the OS clipboard at 0.
-  const copyPassword = useCallback(async (entry) => {
-    if (!entry || database.id == null) return;
-    let pw = "";
-    try { pw = (await api.getField(database.id, entry.id, "Password")) || ""; } catch (e) { return; }
-    try { navigator.clipboard && navigator.clipboard.writeText(pw); } catch (e) {}
-    setCopiedKey(entry.id + ":pass"); clearCopiedSoon();
+  // Keep sensitive clipboard contents only for the 12s shown in the toast.
+  const copySecret = useCallback((value, key, label) => {
+    try { navigator.clipboard && navigator.clipboard.writeText(value); } catch (e) {}
+    setCopiedKey(key); clearCopiedSoon();
     const total = 12;
     clearInterval(clipTimer.current);
-    setClip({ label: "Password", total, left: total });
+    setClip({ label, total, left: total });
     clipTimer.current = setInterval(() => {
       setClip((c) => {
         if (!c) return null;
@@ -360,15 +356,21 @@ function App() {
         return { ...c, left: c.left - 1 };
       });
     }, 1000);
-  }, [database.id]);
-  // Non-secret copies carry their value already; password routes to copyPassword.
-  const copy = useCallback((value, key, kind) => {
+  }, []);
+  const copyPassword = useCallback(async (entry) => {
+    if (!entry || database.id == null) return;
+    let password;
+    try { password = (await api.getField(database.id, entry.id, "Password")) || ""; } catch (e) { return; }
+    copySecret(password, entry.id + ":pass", "Password");
+  }, [database.id, copySecret]);
+  const copy = useCallback((value, key, kind, sensitive = false) => {
     if (kind === "password") { copyPassword(selected); return; }
+    const nice = kind === "url" ? "URL" : kind.charAt(0).toUpperCase() + kind.slice(1);
+    if (sensitive) { copySecret(value, key, nice); return; }
     try { navigator.clipboard && navigator.clipboard.writeText(value); } catch (e) {}
     if (key) { setCopiedKey(key); clearCopiedSoon(); }
-    const nice = kind === "url" ? "URL" : kind.charAt(0).toUpperCase() + kind.slice(1);
     flashPlain(nice + " copied");
-  }, [selected, copyPassword]);
+  }, [selected, copyPassword, copySecret]);
 
   // ---- database actions ----
   // `retractKeys` decides whether forwarded keys come back out of the OS agent.

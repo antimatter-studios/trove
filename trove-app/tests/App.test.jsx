@@ -41,6 +41,7 @@ vi.mock('../src/api.js', () => ({
   createGroup: vi.fn(),
   getField: vi.fn(),
   getEntryDetail: vi.fn(),
+  getTotp: vi.fn(),
   getDatabaseMetadata: vi.fn(),
   setDatabaseMetadata: vi.fn(),
   setCustomAttribute: vi.fn(),
@@ -187,6 +188,30 @@ describe('app chrome + theme', () => {
 
     expect(fireEvent.keyDown(uuid, { key: 'c', metaKey: true })).toBe(true);
     expect(api.getField).not.toHaveBeenCalled();
+  });
+
+  it('clears a copied one-time code through the sensitive clipboard timer', async () => {
+    api.listDatabases.mockResolvedValue([OPEN_DATABASE]);
+    api.listEntries.mockResolvedValue([{ ...ENTRIES[0], hasTotp: true }]);
+    api.getTotp.mockResolvedValue({ code: '012345', period: 30, validForSecs: 30 });
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    try {
+      const { findByRole, getByText, queryByText } = render(<App />);
+      const copy = await findByRole('button', { name: 'Copy one-time code' });
+      await waitFor(() => expect(copy).toBeEnabled());
+      vi.useFakeTimers();
+      fireEvent.click(copy);
+
+      expect(write).toHaveBeenLastCalledWith('012345');
+      expect(getByText('Clipboard clears in 12s')).toBeInTheDocument();
+      expect(api.getField).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(12_000));
+      expect(write).toHaveBeenLastCalledWith('');
+      expect(queryByText('One-time code copied')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      write.mockRestore();
+    }
   });
 
   it('creates an empty folder from Create item without adding an entry', async () => {

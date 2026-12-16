@@ -75,6 +75,7 @@ pub fn run() {
             commands::reload_database,
             commands::get_field,
             commands::get_entry_detail,
+            commands::get_totp,
             commands::get_entry_revisions,
             commands::list_revision_entries,
             commands::apply_entry_revision,
