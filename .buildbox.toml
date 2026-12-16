@@ -4,7 +4,7 @@
 # See https://git.antimatter-studios.com/antimatter-studios/buildbox
 
 [images]
-# The tag is a hash of the image's definition (x86-64). It carries Swift, xtool,
+# The tag is a hash of the image's definition, for x86-64 and arm64. It carries Swift, xtool,
 # rcodesign, and Rust with the iOS targets, a cc that is clang, and accord.
 swift = "git.antimatter-studios.com/antimatter-studios/buildbox-apple-swift:61306ff0705753cf"
 
@@ -14,8 +14,8 @@ run = "trove-app/scripts/ios/build.sh"
 outputs = ["trove-app/build/ios/device/Trove.app"]
 env = { IOS_PLATFORM = "device" }
 
-# xtool's Darwin SDK for the x86-64 Linux hosts builds run on (pipeline
-# runners and the homelab).
+# xtool's Darwin SDK for x86-64 Linux hosts (pipeline runners and the
+# homelab). An arm64 host needs the apple-sdk-xtool-linux-arm64 package.
 [[targets.ios.sdks]]
 package = "apple-sdk-xtool-linux-x86_64"
 version = "27.2"

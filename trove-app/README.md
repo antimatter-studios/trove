@@ -57,6 +57,36 @@ The script packages a signed copy of `trove-app/build/ios/device/Trove.app`
 as `trove-app/build/ios/device/Trove.ipa`. Set `APP` to use another input
 bundle or `OUT` to choose another IPA path.
 
+## Releasing to TestFlight
+
+A release is a `vX.Y.Z` tag on a `main` commit, the same tag that releases the
+CLI and the desktop app. Pushing it runs the **iOS to TestFlight** job in
+[release.yml](../.github/workflows/release.yml), on a Linux runner in the
+`buildbox-apple-swift` image:
+
+1. The version comes from the tag only: `APP_VERSION` stamps
+   `CFBundleShortVersionString`.
+2. The build number (`CFBundleVersion`) is App Store Connect's highest build
+   for the app plus one, so it rises with every upload.
+3. `buildbox run ios` builds the app; [testflight.py](scripts/ios/testflight.py)
+   fetches the **Trove iOS App Store** profile, signs through `sign.sh` and
+   uploads through App Store Connect's build upload API.
+
+`testflight.py` refuses to upload when HEAD has no `vX.Y.Z` tag or more than
+one, when the tag is malformed or not above every earlier tag, when the app's
+version differs from the tag, when App Store Connect already has that version,
+and anywhere but the release job for a pushed tag. So a version reaches
+TestFlight once. Check a version before tagging with
+`testflight.py --check-version X.Y.Z`.
+
+Every pull request that touches the app also signs it with the real identity
+(`--build-only`), so a broken signing setup shows before a release.
+
+The job reads the repository secrets `APPLE_SDK_TOKEN`, `APPLE_DIST_P12`
+(base64 of a 3DES/SHA1 `.p12`), `APPLE_DIST_P12_PASSWORD`, `ASC_KEY_ID`,
+`ASC_ISSUER_ID` and `ASC_KEY_P8`. They were made from the Trove entries
+`Apple/MacAppStore/app_distribution` and `Apple/AppStoreConnectAPI`.
+
 ## Favorites
 
 The star and Favorites view use the ordinary KDBX entry tag `Favorite` (matched
