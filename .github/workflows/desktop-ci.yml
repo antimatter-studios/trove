@@ -48,6 +48,11 @@ jobs:
   pipeline-gate:
     name: Pipeline gate
     runs-on: ubuntu-latest
+    # The workflow's default working directory is trove-app/, which does not
+    # exist here: the gate checks nothing out.
+    defaults:
+      run:
+        working-directory: .
     outputs:
       run: ${{ steps.decide.outputs.run }}
     steps:
