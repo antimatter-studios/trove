@@ -8,6 +8,9 @@ on:
     # ready_for_review runs a PR the moment it leaves draft; labeled lets
     # the run-pipeline:true label start a draft's pipeline.
     types: [opened, synchronize, reopened, ready_for_review, labeled]
+  # The merge queue tests each PR combined with the latest main before it
+  # merges; the gate always runs it.
+  merge_group:
 
 permissions:
   contents: read
@@ -18,11 +21,11 @@ concurrency:
 
 jobs:
   # Runs first; every other job needs it. A draft pull request runs nothing
-  # unless it carries the `run-pipeline:true` label. Pushes to main and manual
-  # runs always run. Only a draft can be held back: a run whose jobs all skip
-  # would report success over an earlier failure, and GitHub never merges a
-  # draft, so a ready PR always gets the full pipeline (adding any label to one
-  # reruns it).
+  # unless it carries the `run-pipeline:true` label. Pushes to main, manual
+  # runs and the merge queue always run. Only a draft can be held back: a run
+  # whose jobs all skip would report success over an earlier failure, and
+  # GitHub never merges a draft, so a ready PR always gets the full pipeline
+  # (adding any label to one reruns it).
   pipeline-gate:
     name: Pipeline gate
     runs-on: ubuntu-latest
