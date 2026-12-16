@@ -499,7 +499,7 @@ function App() {
     if (!picked) return;
     const path = Array.isArray(picked) ? picked[0] : picked;
     let dto;
-    try { dto = await api.registerDatabase(path); } catch (e) { flashPlain("Couldn't open database"); return; }
+    try { dto = await api.registerDatabase(path); } catch (e) { flashPlain("Couldn't open database: " + (e?.message || e)); return; }
     setDatabases((vs) => vs.some((v) => v.id === dto.id) ? vs : [...vs, withViewState(dto)]);
     setActiveId(dto.id);
     setOpenDatabase(false);

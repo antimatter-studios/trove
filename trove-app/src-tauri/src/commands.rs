@@ -386,11 +386,23 @@ fn database_id_for(canonical: &Path) -> String {
     format!("{hash:016x}")
 }
 
+/// A path picked in a file dialog: on desktop it is a plain filesystem path, but
+/// iOS's dialog plugin resolves the picker's `URL` as a `file://` URL string.
+/// Accept both, turning a local file URL back into its path.
+pub(super) fn local_path(path: &str) -> PathBuf {
+    match url::Url::parse(path) {
+        Ok(url) if url.scheme() == "file" => {
+            url.to_file_path().unwrap_or_else(|_| PathBuf::from(path))
+        }
+        _ => PathBuf::from(path),
+    }
+}
+
 /// Canonicalize a path for id/storage. Falls back to an absolute (but
 /// un-resolved) path when the file can't be canonicalized yet.
 fn canonicalize(path: &str) -> PathBuf {
-    let p = Path::new(path);
-    std::fs::canonicalize(p).unwrap_or_else(|_| absolute(p))
+    let p = local_path(path);
+    std::fs::canonicalize(&p).unwrap_or_else(|_| absolute(&p))
 }
 
 /// Make `p` absolute without requiring it to exist (join the cwd if relative).
@@ -1566,7 +1578,14 @@ pub fn create_database(
 ) -> Result<DatabaseDto, String> {
     // The file doesn't exist yet, so resolve to an absolute (un-canonicalized)
     // path for Database::create; canonicalize after it exists.
-    let target = absolute(Path::new(&path));
+    let target = absolute(&local_path(&path));
+    // iOS's save dialog moves a zero-byte placeholder to the chosen path before
+    // returning it; remove that placeholder so Database::create can write there.
+    // A non-empty file is left alone and Database::create refuses it.
+    if std::fs::metadata(&target).is_ok_and(|m| m.len() == 0) {
+        std::fs::remove_file(&target)
+            .map_err(|e| format!("removing the empty placeholder {}: {e}", target.display()))?;
+    }
     let database = Database::create(&target, &password).map_err(|e| e.to_string())?;
     let cpath = std::fs::canonicalize(&target).unwrap_or(target);
     let id = database_id_for(&cpath);
@@ -2359,7 +2378,7 @@ pub async fn attach_file(
     name: Option<String>,
 ) -> Result<Vec<AttachmentDto>, String> {
     let eid = EntryId::from_str(&entry_id).map_err(|e| format!("bad entry id: {e}"))?;
-    let src = PathBuf::from(&path);
+    let src = local_path(&path);
     let name = match name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()) {
         Some(n) => n,
         None => src
@@ -3946,6 +3965,20 @@ mod tests {
         assert_eq!(
             describe(&junk, false),
             (String::new(), "Binary file".to_string(), false)
+        );
+    }
+
+    #[test]
+    fn file_urls_from_the_ios_dialog_become_paths() {
+        assert_eq!(
+            local_path(
+                "file:///private/var/mobile/Containers/Data/Application/A/inbox/My%20Vault.kdbx"
+            ),
+            PathBuf::from("/private/var/mobile/Containers/Data/Application/A/inbox/My Vault.kdbx")
+        );
+        assert_eq!(
+            local_path("/Users/chris/Vaults/work.kdbx"),
+            PathBuf::from("/Users/chris/Vaults/work.kdbx")
         );
     }
 }

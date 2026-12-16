@@ -114,7 +114,8 @@ fn decode_image(path: &Path) -> Result<TotpImportPreview, String> {
 
 #[tauri::command]
 pub async fn decode_totp_qr(path: String) -> Result<TotpImportPreview, String> {
-    tauri::async_runtime::spawn_blocking(move || decode_image(Path::new(&path)))
+    let path = super::local_path(&path);
+    tauri::async_runtime::spawn_blocking(move || decode_image(&path))
         .await
         .map_err(|e| format!("QR image task failed: {e}"))?
 }
