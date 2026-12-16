@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rsa::pkcs1v15;
-use rsa::signature::Verifier as _;
+use signature::Verifier as _;
 use ssh_key::PublicKey;
 use tempfile::TempDir;
 use tokio::sync::RwLock;
@@ -214,14 +214,13 @@ async fn sign_and_verify(keygen_args: &[&str], rsa_flags: u32) {
     use ssh_key::Algorithm;
     match pubkey.algorithm() {
         Algorithm::Ed25519 | Algorithm::Ecdsa { .. } => {
-            use signature::Verifier;
             pubkey
                 .key_data()
                 .verify(message, &sig)
                 .expect("ssh-key verify");
         }
         Algorithm::Rsa { .. } => {
-            // For RSA we re-construct a `rsa::RsaPublicKey` directly so we
+            // For RSA we re-construct a `rsa::PublicKey` directly so we
             // don't depend on ssh-key's Verifier path (which works fine but
             // would re-traverse the same keypair conversion code we tested
             // elsewhere). Rebuild from `n, e` and verify with SHA-256.
@@ -232,9 +231,9 @@ async fn sign_and_verify(keygen_args: &[&str], rsa_flags: u32) {
             };
             let n_bytes = rsa_pub.n().as_positive_bytes().unwrap();
             let e_bytes = rsa_pub.e().as_positive_bytes().unwrap();
-            let pk = rsa::RsaPublicKey::new(
-                rsa::BigUint::from_bytes_be(n_bytes),
-                rsa::BigUint::from_bytes_be(e_bytes),
+            let pk = rsa::PublicKey::new(
+                rsa::BoxedUint::from_be_slice_vartime(n_bytes),
+                rsa::BoxedUint::from_be_slice_vartime(e_bytes),
             )
             .expect("rsa pub key");
             let vk = pkcs1v15::VerifyingKey::<sha2::Sha256>::new(pk);
