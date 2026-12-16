@@ -404,3 +404,20 @@ jobs:
         # workspace (own Cargo.lock) and never enters this audited graph. Shipped
         # code is on `keepass` 0.13 / quick-xml 0.41.
         run: cargo audit --ignore RUSTSEC-2023-0071
+
+  # The one check main requires from this workflow (.github-guard), so jobs can
+  # be renamed, split into a matrix or path-filtered without stranding a merge.
+  # It fails when any job failed or was cancelled; a job skipped by its own
+  # condition is fine. On a draft (gate succeeded, run=false) it skips like
+  # everything else; if the gate itself fails, it runs and fails.
+  result:
+    name: CI
+    needs: [pipeline-gate, test, build-windows, clippy, fmt, fuzz-lock, deny, semver, audit]
+    if: always() && (needs.pipeline-gate.result != 'success' || needs.pipeline-gate.outputs.run == 'true')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job succeeded or was skipped by its own condition
+        run: |
+          for r in '${{ needs.pipeline-gate.result }}' '${{ needs.test.result }}' '${{ needs.build-windows.result }}' '${{ needs.clippy.result }}' '${{ needs.fmt.result }}' '${{ needs.fuzz-lock.result }}' '${{ needs.deny.result }}' '${{ needs.semver.result }}' '${{ needs.audit.result }}'; do
+            case "$r" in success|skipped) ;; *) echo "A job ended $r"; exit 1 ;; esac
+          done
