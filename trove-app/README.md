@@ -40,6 +40,23 @@ npm run test:rust      # backend tests (cargo)
 crate is picked up immediately — no crates.io publish or version bump needed while
 co-developing. The crate is still published to crates.io for external consumers.
 
+## Signing
+
+After `buildbox run ios`, run `trove-app/scripts/ios/sign.sh` in the
+`buildbox-apple-swift` image or on a machine with `rcodesign`, OpenSSL,
+Python 3, and `zip`. Supply the signing inputs through these environment variables.
+
+- `IOS_DIST_P12_BASE64` holds the base64-encoded Apple Distribution identity
+  from the Trove entry `Apple/MacAppStore/app_distribution`. Re-export the
+  `.p12` with 3DES using the OpenSSL command in [sign.sh](scripts/ios/sign.sh).
+- `IOS_DIST_P12_PASSWORD` holds the password set when re-exporting the `.p12`.
+- `IOS_PROFILE_BASE64` holds the base64-encoded `.mobileprovision` for the
+  **Trove iOS App Store** provisioning profile.
+
+The script packages a signed copy of `trove-app/build/ios/device/Trove.app`
+as `trove-app/build/ios/device/Trove.ipa`. Set `APP` to use another input
+bundle or `OUT` to choose another IPA path.
+
 ## Favorites
 
 The star and Favorites view use the ordinary KDBX entry tag `Favorite` (matched
