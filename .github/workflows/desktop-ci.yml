@@ -195,3 +195,26 @@ jobs:
           [ "$tc"   = "$ws" ] || { echo "::error::src-tauri/tauri.conf.json version ($tc) != workspace ($ws)"; fail=1; }
           [ "$core" = "$ws" ] || { echo "::error::Cargo.lock pins trove-core $core != workspace $ws — run: cargo update --manifest-path trove-app/src-tauri/Cargo.toml && commit the lock"; fail=1; }
           exit $fail
+
+  # The one check main requires from this workflow (.github-guard), so jobs can
+  # be renamed, split into a matrix or path-filtered without stranding a merge.
+  # It fails when any job failed or was cancelled; a job skipped by its own
+  # condition is fine. On a draft (gate succeeded, run=false) it skips like
+  # everything else; if the gate itself fails, it runs and fails. It stays out
+  # of a run that was cancelled (a newer push or leaving draft replaces runs
+  # in progress), which always() would not.
+  result:
+    name: Desktop CI
+    needs: [pipeline-gate, changes, frontend, backend, version-lockstep]
+    if: ${{ !cancelled() && (needs.pipeline-gate.result != 'success' || needs.pipeline-gate.outputs.run == 'true') }}
+    runs-on: ubuntu-latest
+    # No checkout here, so not the workflow's default trove-app/ directory.
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Every job succeeded or was skipped by its own condition
+        run: |
+          for r in '${{ needs.pipeline-gate.result }}' '${{ needs.changes.result }}' '${{ needs.frontend.result }}' '${{ needs.backend.result }}' '${{ needs.version-lockstep.result }}'; do
+            case "$r" in success|skipped) ;; *) echo "A job ended $r"; exit 1 ;; esac
+          done
