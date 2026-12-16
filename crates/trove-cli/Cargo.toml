@@ -49,7 +49,7 @@ rand = { version = "0.10", default-features = false, features = ["std", "sys_rng
 zxcvbn = "3"
 # `trove analyze --hibp` hashes database passwords for offline lookups in the
 # sorted pwned-passwords dump. SHA-1 is HIBP's key format, not a trust choice.
-sha1 = "0.10"
+sha1 = "0.11"
 # `trove clip` — cross-platform clipboard (macOS pasteboard, Windows, X11).
 # We deliberately DON'T enable arboard's `wayland-data-control` feature: it
 # pulls wl-clipboard-rs → wayland-scanner, which hard-pins the vulnerable
@@ -60,7 +60,7 @@ sha1 = "0.10"
 arboard = "3"
 # The clearer child receives a SHA-256 of the copied value on argv (never the
 # value itself — argv is world-readable) to decide whether clearing is safe.
-sha2 = "0.10"
+sha2 = "0.11"
 
 [build-dependencies]
 # Formats the dev-build timestamp (0.2.0-dev-YYYYMMDDHHMMSS) in build.rs.

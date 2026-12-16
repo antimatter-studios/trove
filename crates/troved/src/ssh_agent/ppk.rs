@@ -7,7 +7,7 @@
 //! re-laying them out. Only unencrypted keys are read: an encrypted v3 key
 //! needs Argon2, which trove doesn't carry.
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use zeroize::Zeroizing;
 
 /// Why a `.ppk` couldn't be converted.

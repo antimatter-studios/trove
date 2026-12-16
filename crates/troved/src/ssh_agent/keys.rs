@@ -20,13 +20,12 @@
 //! (`string algo || string sig_data`) — exactly what the SSH agent
 //! protocol's `SIGN_RESPONSE` carries.
 
+use rsa::pkcs1::DecodeRsaPrivateKey as _;
 use rsa::pkcs1v15;
-use rsa::signature::{SignatureEncoding as _, Signer as _};
-use rsa_ssh::pkcs1::DecodeRsaPrivateKey as _;
-use rsa_ssh::pkcs8::DecodePrivateKey as _;
+use rsa::pkcs8::DecodePrivateKey as _;
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
-use signature::Signer as _;
+use signature::{SignatureEncoding as _, Signer as _};
 use ssh_key::private::{KeypairData, RsaKeypair};
 use ssh_key::{Algorithm, EcdsaCurve, HashAlg, PrivateKey};
 use std::time::{Duration, Instant};
@@ -270,22 +269,14 @@ impl LoadedKey {
 /// Sign with RSA at a caller-chosen hash and return the SSH agent
 /// wire-format signature blob (`string algo_name || string sig_bytes`).
 ///
-/// ssh-key 0.6.7 has two relevant limitations we work around here:
-///
-/// 1. Its built-in `Signer<Signature>` impl for `RsaKeypair` hard-codes
-///    SHA-512, so we can't use it for SHA-256.
-/// 2. Its `TryFrom<&RsaKeypair> for rsa::RsaPrivateKey` impl has a known
-///    bug — it passes `[p, p]` to `RsaPrivateKey::from_components` instead
-///    of `[p, q]`, which makes the key fail validation. We bypass that by
-///    rebuilding the `rsa::RsaPrivateKey` from `(n, e, d, p, q)` ourselves.
-/// 3. Its `Signature::new` rejects `Algorithm::Rsa { hash: None }` (legacy
-///    ssh-rsa / SHA-1), so for that case we encode the wire blob by hand.
+/// ssh-key's built-in signer chooses SHA-512. Use the RSA signing API
+/// directly so clients can also request SHA-256 or legacy SSH-RSA (SHA-1).
 fn rsa_sign_wire_blob(
     keypair: &RsaKeypair,
     msg: &[u8],
     choice: RsaHashChoice,
 ) -> Result<Vec<u8>, SignError> {
-    let priv_key = build_rsa_private_key(keypair)?;
+    let priv_key = build_rsa_private_key(keypair).ok_or(SignError::Failed)?;
     let (algo_name, sig_bytes): (&[u8], Vec<u8>) = match choice {
         RsaHashChoice::Sha512 => {
             let sk = pkcs1v15::SigningKey::<Sha512>::new(priv_key);
@@ -320,47 +311,16 @@ fn encode_ssh_string_pair(a: &[u8], b: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Reconstruct a usable `rsa::RsaPrivateKey` from an ssh-key `RsaKeypair`.
-///
-/// We bypass `TryFrom<&RsaKeypair> for rsa::RsaPrivateKey` because of the
-/// `[p, p]` bug noted above; `from_components` validates that `p * q == n`
-/// before returning, so passing the same prime twice always fails.
-fn build_rsa_private_key(keypair: &RsaKeypair) -> Result<rsa::RsaPrivateKey, SignError> {
-    let n_bytes = keypair
-        .public()
-        .n()
-        .as_positive_bytes()
-        .ok_or(SignError::Failed)?;
-    let e_bytes = keypair
-        .public()
-        .e()
-        .as_positive_bytes()
-        .ok_or(SignError::Failed)?;
-    let d_bytes = keypair
-        .private()
-        .d()
-        .as_positive_bytes()
-        .ok_or(SignError::Failed)?;
-    let p_bytes = keypair
-        .private()
-        .p()
-        .as_positive_bytes()
-        .ok_or(SignError::Failed)?;
-    let q_bytes = keypair
-        .private()
-        .q()
-        .as_positive_bytes()
-        .ok_or(SignError::Failed)?;
-    rsa::RsaPrivateKey::from_components(
-        rsa::BigUint::from_bytes_be(n_bytes),
-        rsa::BigUint::from_bytes_be(e_bytes),
-        rsa::BigUint::from_bytes_be(d_bytes),
-        vec![
-            rsa::BigUint::from_bytes_be(p_bytes),
-            rsa::BigUint::from_bytes_be(q_bytes),
-        ],
+fn build_rsa_private_key(keypair: &RsaKeypair) -> Option<rsa::PrivateKey> {
+    let public = keypair.public();
+    let private = keypair.private();
+    crate::rsa_key::from_components(
+        public.n().as_positive_bytes()?,
+        public.e().as_positive_bytes()?,
+        private.d().as_positive_bytes()?,
+        private.p().as_positive_bytes()?,
+        private.q().as_positive_bytes()?,
     )
-    .map_err(|_| SignError::Failed)
 }
 
 impl std::fmt::Debug for LoadedKey {
@@ -555,7 +515,7 @@ pub fn generate_private_key(key_type: KeyType, comment: &str) -> Result<Vec<u8>,
             "ecdsa-p384",
         ),
     };
-    let mut rng = ssh_key::rand_core::UnwrapErr(ssh_key::getrandom::SysRng);
+    let mut rng = rand_core::UnwrapErr(ssh_key::getrandom::SysRng);
     let mut key = PrivateKey::random(&mut rng, algorithm)
         .map_err(|e| GenerateError::Generation(label, e.to_string()))?;
     key.set_comment(comment);
@@ -584,12 +544,12 @@ fn parse_pem_private_key(s: &str) -> Result<PrivateKey, ParseError> {
     {
         return Ok(pk);
     }
-    if let Ok(rsa) = rsa_ssh::PrivateKey::from_pkcs1_pem(s) {
+    if let Ok(rsa) = rsa::PrivateKey::from_pkcs1_pem(s) {
         let kp = RsaKeypair::try_from(rsa)
             .map_err(|e| ParseError::NotOpenssh(format!("rsa pkcs1: {e}")))?;
         return Ok(PrivateKey::from(kp));
     }
-    if let Ok(rsa) = rsa_ssh::PrivateKey::from_pkcs8_pem(s) {
+    if let Ok(rsa) = rsa::PrivateKey::from_pkcs8_pem(s) {
         let kp = RsaKeypair::try_from(rsa)
             .map_err(|e| ParseError::NotOpenssh(format!("rsa pkcs8: {e}")))?;
         return Ok(PrivateKey::from(kp));
@@ -780,7 +740,7 @@ mod tests {
     use super::*;
 
     fn random_key(alg: Algorithm) -> PrivateKey {
-        let mut rng = ssh_key::rand_core::UnwrapErr(ssh_key::getrandom::SysRng);
+        let mut rng = rand_core::UnwrapErr(ssh_key::getrandom::SysRng);
         PrivateKey::random(&mut rng, alg).expect("random key")
     }
 
@@ -1057,12 +1017,11 @@ dHJvdmUudGVzdAEC
     /// Generate a fresh 2048-bit RSA key via the `rsa` crate. Slow (a few
     /// seconds in debug), so the two PEM-format tests below share it via a
     /// `OnceLock` — both formats just re-encode the same key.
-    fn rsa_2048() -> &'static rsa::RsaPrivateKey {
+    fn rsa_2048() -> &'static rsa::PrivateKey {
         use std::sync::OnceLock;
-        static KEY: OnceLock<rsa::RsaPrivateKey> = OnceLock::new();
+        static KEY: OnceLock<rsa::PrivateKey> = OnceLock::new();
         KEY.get_or_init(|| {
-            use rand_core::OsRng;
-            rsa::RsaPrivateKey::new(&mut OsRng, 2048).expect("rsa keygen")
+            rsa::PrivateKey::new(&mut ssh_key::getrandom::SysRng, 2048).expect("rsa keygen")
         })
     }
 

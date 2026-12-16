@@ -28,42 +28,38 @@ zeroize.workspace = true
 # Password, as KeePassXC does.
 # 0.7 moves ECDSA to the patched crypto-bigint 0.7 stack (RUSTSEC-2026-0387).
 ssh-key = { version = "=0.7.0-rc.12", default-features = false, features = ["std", "alloc", "ed25519", "p256", "p384", "p521", "rsa", "encryption", "getrandom"] }
-# PEM decoding must use the RSA types ssh-key 0.7 converts from. Keep the
-# existing stable RSA signing path below for agent-selected hash algorithms.
-rsa-ssh = { package = "rsa", version = "0.10.0-rc.18", default-features = false, features = ["std", "encoding"] }
 signature = { version = "3", default-features = false }
-# Used directly for the RSA-SHA256 sign path. ssh-key's built-in
+# Used directly for PEM decoding, GPG RSA, and hash selection. ssh-key's built-in
 # `Signer<Signature>` impl for `RsaKeypair` hard-codes SHA-512, but the SSH
 # agent protocol lets clients select the hash via flag bits (RFC 8332). We
 # build pkcs1v15::SigningKey<Sha256> directly when the SHA-256 bit is set.
-rsa = { version = "0.9", default-features = false, features = ["std", "pem"] }
-sha2 = { version = "0.10", default-features = false, features = ["std", "oid"] }
+rsa = { version = "0.10", features = ["pkcs1v15"] }
+sha2 = { version = "0.11", default-features = false, features = ["oid"] }
 # Constant-time comparison for session codes and passphrase digests.
 subtle = { version = "2.6", default-features = false, features = ["std"] }
-ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
 # v0.0.3.0: GPG agent. We hand-roll OpenPGP secret-key packet parsing for the
 # narrow ed25519/EdDSA subcase (algo 22 + curve Ed25519) — pulling in rPGP
 # would balloon compile time by hundreds of crates for 30 lines of parsing.
 # `sha1` is required to compute the libgcrypt "keygrip" identifier that
 # gpg-agent uses on the Assuan wire.
-sha1 = { version = "0.10", default-features = false, features = ["std", "oid"] }
+sha1 = { version = "0.11", default-features = false, features = ["oid"] }
 # HMAC for the MAC on PuTTY .ppk keys (already in the tree via ecdsa's rfc6979).
-hmac = "0.12"
+hmac = "0.13"
 # v0.0.3.1: PKDECRYPT support. ECDH-on-Curve25519 needs Montgomery-form X25519
 # scalar multiplication; `x25519-dalek` is pure-rust and re-uses the
 # `curve25519-dalek` crate already pulled in by `ed25519-dalek`. AES Key Wrap
 # (RFC 3394) is used to unwrap the OpenPGP session key.
 x25519-dalek = { version = "3", default-features = false, features = ["static_secrets", "zeroize"] }
-aes-kw = { version = "0.2", features = ["alloc"] }
+aes-kw = { version = "0.3", default-features = false, features = ["zeroize"] }
 aes = { version = "0.9", default-features = false }
 # v0.0.5.0: random bytes for the materialize secure-wipe pass. We don't need a
 # cryptographic CSPRNG strictly speaking — we're overwriting bytes that the
 # storage device may or may not actually rewrite in place — but using OsRng
 # costs nothing and makes the intent obvious in code review.
 rand = { version = "0.10", default-features = false, features = ["std", "thread_rng"] }
-# The stable RSA signing/interoperability tests still use rand_core 0.6.
-# SSH key generation uses ssh-key's re-exported OS RNG and rand_core 0.10.
-rand_core = { version = "0.6", features = ["getrandom"] }
+# Adapts the OS RNG to ssh-key's infallible RNG interface.
+rand_core = "0.10"
 # v0.0.10.0: base64 for code-gated extraction (`Get`) — the daemon returns
 # attachment bytes base64-encoded on the JSON wire, and the session code itself
 # is URL-safe base64. See docs/provisioning-sessions.md.
