@@ -326,7 +326,8 @@ jobs:
 
       - name: cargo semver-checks
         # Each change is checked against the code it lands on: the PR's base,
-        # or the previous main commit on a push. Checking against the last
+        # the merge queue's main commit, or the previous main commit on a
+        # push. Checking against the last
         # crates.io release instead would fail every PR after a deliberate
         # break until the next release. A manual run checks against crates.io.
         #
@@ -340,8 +341,8 @@ jobs:
         # Cargo.lock, and the `yubikey` feature's `challenge_response`
         # doesn't build against the newest `nusb`.
         env:
-          HEADER: ${{ github.event.pull_request.title || github.event.head_commit.message }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEADER: ${{ github.event.pull_request.title || github.event.merge_group.head_commit.message || github.event.head_commit.message }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           header=$(printf '%s\n' "$HEADER" | head -n1)
           version=$(cargo metadata --no-deps --format-version 1 --locked |
