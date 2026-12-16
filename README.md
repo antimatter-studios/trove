@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.28.1
+The iPhone app shows the Trove icon and can open a database picked in the Files app; creating a database there also works. The `trove-core` crate builds for crates.io again, and CI's deny checks no longer depend on Docker Hub.
+
 ### v0.28.0
 The desktop app shows live TOTP codes on entries, with a countdown and a copy button, and imports them from QR images or `otpauth://` links, Steam included. "Vault" is renamed to "database", and linked databases — copies sharing a link UUID — are grouped in the desktop app, whose Database Sync view compares them and copies chosen entries between them. Trove's iPhone app builds, signs and passes CI on Linux, and a `vX.Y.Z` tag releases it to TestFlight. Editing an entry keeps fields' Protected flags, leaves passkey attributes alone, and materialize paths expand `$HOME`.
 
@@ -450,9 +453,6 @@ Drag and drop in the desktop sidebar: reorder folders or move them into another,
 
 ### v0.23.0
 `trove ssh-agent close [SOCKET]` closes one private socket from `trove ssh-agent empty` (`$SSH_AUTH_SOCK` by default) and leaves the rest alone, so a script run repeatedly against an unlocked database no longer reaches the 32-socket limit. `trove ssh-agent sockets` lists the open private sockets and the keys on each.
-
-### v0.22.0
-The desktop sidebar pencil opens Edit Folder: tags plus Delete folder, which lists every entry in the tree before you confirm (an empty tree goes without asking). The recycle bin is pinned at the bottom of the sidebar and lists everything in it; folder badges count every entry beneath them once, and clicking a folder opens or closes it. GitHub Actions move to their current major versions.
 
 ### v0.21.1
 Chore tasks can run a guarded background cleanup of stale Cargo artifacts; GitHub Actions are pinned to commit SHAs and updated weekly by Dependabot.

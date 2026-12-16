@@ -4,6 +4,18 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.28.1 — 2026-12-16
+
+**Fixes for the iPhone app and the crates.io release.** The iPhone app now uses
+the Trove key icon instead of the default Tauri placeholder icon, and opening a
+database picked in the Files app works: the iOS dialog returns a `file://` URL,
+which is converted to a local path (also for creating databases, attaching files
+and importing TOTP QR images); creating a database there also removes the empty
+placeholder the iOS Save dialog leaves behind. The `trove-core` crate now builds
+for crates.io again: rebuilding an entry's history uses `keepass` 0.17's public
+API instead of the fork-only `EntryMut::edit_history`. CI's Deny jobs install
+`cargo-deny` directly instead of pulling a Docker Hub image.
+
 ## v0.28.0 — 2026-12-16
 
 **Two-factor authentication, linked databases and an iPhone app.** Entries with
