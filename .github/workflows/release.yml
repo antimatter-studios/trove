@@ -455,6 +455,98 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # The iPhone app, built on Linux in the buildbox image (no Mac, no Xcode),
+  # signed and uploaded to TestFlight. Only a pushed vX.Y.Z tag uploads: the tag
+  # is the version, and testflight.py refuses a tag that is not above every
+  # earlier one, a version App Store Connect already has, and any upload outside
+  # this job, so no version reaches TestFlight twice. The build number is App
+  # Store Connect's highest plus one. A dry-run dispatch builds and signs only.
+  # Secrets: APPLE_SDK_TOKEN (image and SDK), APPLE_DIST_P12 (base64 of a
+  # 3DES/SHA1 p12) and APPLE_DIST_P12_PASSWORD, ASC_KEY_ID, ASC_ISSUER_ID and
+  # ASC_KEY_P8 (the App Store Connect API key, PEM text).
+  ios-testflight:
+    name: iOS to TestFlight
+    needs: test
+    if: ${{ !inputs.crate_only && (github.event_name == 'push' || inputs.dry_run) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      # Keep in sync with .buildbox.toml's images.swift.
+      image: git.antimatter-studios.com/antimatter-studios/buildbox-apple-swift:61306ff0705753cf
+      credentials:
+        username: buildbox
+        password: ${{ secrets.APPLE_SDK_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # GitHub Actions sets HOME to /github/home in job containers; the image's
+      # tools live under /root.
+      HOME: /root
+      APP: trove-app/build/ios/device/Trove.app
+    steps:
+      - name: Python packages for the App Store Connect API
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            python3-jwt python3-cryptography >/dev/null
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          fetch-depth: 0 # every tag: a release must be above all of them
+
+      - name: Git may read the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Signing and App Store Connect values, into files and never into the log
+        env:
+          APPLE_DIST_P12: ${{ secrets.APPLE_DIST_P12 }}
+          APPLE_DIST_P12_PASSWORD: ${{ secrets.APPLE_DIST_P12_PASSWORD }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -eu
+          for name in APPLE_DIST_P12 APPLE_DIST_P12_PASSWORD ASC_KEY_P8 ASC_KEY_ID ASC_ISSUER_ID; do
+            [ -n "${!name:-}" ] || { echo "::error::The repository secret $name is not set"; exit 1; }
+          done
+          work="$RUNNER_TEMP/signing"
+          mkdir -p "$work"; chmod 700 "$work"; umask 077
+          printf '%s' "$APPLE_DIST_P12" | base64 --decode > "$work/dist.p12"
+          printf '%s' "$APPLE_DIST_P12_PASSWORD" > "$work/p12-password"
+          printf '%s\n' "$ASC_KEY_P8" > "$work/AuthKey.p8"
+          {
+            echo "APPLE_DIST_P12_FILE=$work/dist.p12"
+            echo "APPLE_DIST_P12_PASSWORD_FILE=$work/p12-password"
+            echo "ASC_KEY_FILE=$work/AuthKey.p8"
+            echo "ASC_KEY_ID=$ASC_KEY_ID"
+            echo "ASC_ISSUER_ID=$ASC_ISSUER_ID"
+          } >> "$GITHUB_ENV"
+
+      - name: Version from the tag, build number from App Store Connect
+        env:
+          RAW: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          [[ "$RAW" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] \
+            || { echo "::error::The tag $RAW is malformed: it must be v<int>.<int>.<int>"; exit 1; }
+          build=$(python3 trove-app/scripts/ios/testflight.py --next-build-number)
+          echo "APP_VERSION=${RAW#v}" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
+          echo "Trove ${RAW#v} ($build)"
+
+      - name: Build Trove.app for iPhone
+        env:
+          APPLE_SDK_TOKEN: ${{ secrets.APPLE_SDK_TOKEN }}
+        run: buildbox run ios --in-container
+
+      - name: Sign and upload to TestFlight
+        # testflight.py runs the release checks again and refuses anything but
+        # this job for a pushed tag; a dry run signs and uploads nothing.
+        run: python3 trove-app/scripts/ios/testflight.py "$APP" ${{ inputs.dry_run && '--build-only' || '' }}
+
   release:
     name: Publish GitHub Release
     needs: [build, build-desktop]

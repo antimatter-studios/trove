@@ -18,7 +18,10 @@
 #
 # Environment:
 #   IOS_PLATFORM   device (default) or simulator
-#   BUILD_NUMBER   CFBundleVersion (default: the app version)
+#   APP_VERSION    CFBundleShortVersionString (default: tauri.conf.json's version;
+#                  a release passes its tag's version)
+#   BUILD_NUMBER   CFBundleVersion (default: 1; a release passes App Store
+#                  Connect's highest build number plus one)
 #   OUT            output folder (default: trove-app/build/ios/<platform>)
 set -euo pipefail
 
@@ -27,7 +30,8 @@ src_tauri=$app_dir/src-tauri
 gen=$src_tauri/gen/apple
 platform=${IOS_PLATFORM:-device}
 out=${OUT:-$app_dir/build/ios/$platform}
-min_ios=15.0
+# The oldest iOS Trove installs on. Matches Homelab Brain.
+min_ios=26.0
 
 case $platform in
   device)
@@ -147,7 +151,7 @@ accord --compile "$bundle" --platform "$sdk_name" --minimum-deployment-target "$
   --app-icon AppIcon --target-device iphone --target-device ipad \
   --output-partial-info-plist "$out/partial.plist" "$gen/Assets.xcassets" >/dev/null
 python3 "$app_dir/scripts/ios/info_plist.py" --app-dir "$app_dir" --sdk "$sdk" --platform "$sdk_name" \
-  --min-ios "$min_ios" --build-number "${BUILD_NUMBER:-}" --partial "$out/partial.plist" \
+  --min-ios "$min_ios" --version "${APP_VERSION:-}" --build-number "${BUILD_NUMBER:-}" --partial "$out/partial.plist" \
   --output "$bundle/Info.plist"
 printf 'APPL????' > "$bundle/PkgInfo"
 

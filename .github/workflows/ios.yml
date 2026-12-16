@@ -124,6 +124,36 @@ jobs:
                 }
               }'
 
+      - name: Python packages for the App Store Connect API
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            python3-jwt python3-cryptography >/dev/null
+
+      # Signs with the real identity and the App Store profile and uploads
+      # nothing, so a broken signing setup shows on the pull request rather than
+      # at release time. Skipped where the secrets are absent (forks).
+      - name: Sign with the App Store profile (no upload)
+        env:
+          APPLE_DIST_P12: ${{ secrets.APPLE_DIST_P12 }}
+          APPLE_DIST_P12_PASSWORD: ${{ secrets.APPLE_DIST_P12_PASSWORD }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        shell: bash
+        run: |
+          set -eu
+          if [ -z "$APPLE_DIST_P12" ]; then echo "No signing secrets here: skipping"; exit 0; fi
+          work="$RUNNER_TEMP/signing"
+          mkdir -p "$work"; chmod 700 "$work"; umask 077
+          printf '%s' "$APPLE_DIST_P12" | base64 --decode > "$work/dist.p12"
+          printf '%s' "$APPLE_DIST_P12_PASSWORD" > "$work/p12-password"
+          printf '%s\n' "$ASC_KEY_P8" > "$work/AuthKey.p8"
+          APPLE_DIST_P12_FILE="$work/dist.p12" APPLE_DIST_P12_PASSWORD_FILE="$work/p12-password" \
+            ASC_KEY_FILE="$work/AuthKey.p8" \
+            python3 trove-app/scripts/ios/testflight.py trove-app/build/ios/device/Trove.app --build-only
+          rm -rf "$work" trove-app/build/ios/device/Trove.ipa
+
       - name: Zip Trove.app
         working-directory: trove-app/build/ios/device
         run: python3 -m zipfile -c Trove.app.zip Trove.app
