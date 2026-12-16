@@ -4,6 +4,26 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.28.0 — 2026-12-16
+
+**Two-factor authentication, linked databases and an iPhone app.** Entries with
+a one-time password show a live TOTP code in the desktop app, with a countdown
+and a copy button, and codes can be imported from a QR image or an
+`otpauth://` link, Steam included; the `otp` secret never reaches the UI.
+"Vault" is now "database" throughout, including `TROVE_DATABASE_PASSWORD`, with
+a deprecated `Vault` alias kept in `trove-core`. A database's metadata is shown
+and edited from the CLI and the desktop app, including a link UUID that marks
+copies of the same database; the desktop app groups linked databases and adds a
+Database Sync view that compares their entry revisions and copies a chosen entry
+into the other. Editing an entry keeps each field's Protected flag, the desktop
+leaves passkey attributes untouched, and `materialize` paths expand `$HOME`. The
+desktop database list shows each database's full path, marks a read-only one,
+and gains save and remove actions; the Library sidebar section is removed.
+
+Trove now builds, signs and passes CI for its iPhone app on Linux (iOS 26 as the
+minimum), and a `vX.Y.Z` tag releases that build to TestFlight once per version.
+Dependencies are updated throughout, including `keepass` 0.17.0 through a fork.
+
 ## v0.27.1 — 2026-11-01
 
 **Maintenance release; trove's behaviour is unchanged from v0.27.0.** Scheduled
