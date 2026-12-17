@@ -1,0 +1,40 @@
+# Declarative, non-secret App Store Connect desired state for Trove.
+#
+# Review with:
+#   asc export --app trove --trove-vault "$TROVE_VAULT"
+# Plan read-only:
+#   asc plan --app trove --trove-vault "$TROVE_VAULT"
+# The release pipeline applies this file with flat ASC_KEY_ID / ASC_ISSUER_ID /
+# ASC_KEY_P8 secrets after TestFlight upload, waiting for the new build first.
+#
+# Builds attach using latest_processed so each release attaches the newly
+# processed build to iOS version 1.0. Beta group and tester state are enforced
+# without deleting anything or submitting for review.
+apps:
+  trove:
+    name: Trove Password Manager
+    bundle_id: com.antimatterstudios.trove
+    app_store_name: Trove Password Manager
+    sku: com.antimatterstudios.trove
+    primary_locale: en-GB
+    versions:
+      - version: "1.0"
+        platform: IOS
+        locale: en-US
+        release_type: AFTER_APPROVAL
+        attach_build:
+          strategy: latest_processed
+      - version: "1.0"
+        platform: MAC_OS
+        locale: en-US
+        release_type: AFTER_APPROVAL
+    beta_groups:
+      - name: Me
+        is_internal: true
+        has_access_to_all_builds: true
+    testers:
+      - email: chris.alex.thomas@gmail.com
+        first_name: Christopher
+        last_name: Thomas
+        beta_groups:
+          - Me

@@ -89,6 +89,18 @@ The job reads the repository secrets `APPLE_SDK_TOKEN`, `APPLE_DIST_P12`
 `ASC_ISSUER_ID` and `ASC_KEY_P8`. They were made from the Trove entries
 `Apple/MacAppStore/app_distribution` and `Apple/AppStoreConnectAPI`.
 
+After TestFlight accepts the build, the **Apply App Store Connect config** job
+downloads and verifies (SHA256 + build provenance attestation) the pinned `asc`
+release, waits for that build to become `VALID`, and runs `asc apply` with the
+committed [`app-store-connect.yaml`](../app-store-connect.yaml). That attaches
+the new build to iOS App Store version `1.0` and enforces the `Me` internal beta
+group/tester state using the flat `ASC_KEY_ID` / `ASC_ISSUER_ID` /
+`ASC_KEY_P8` secrets in a private temp file; it never prints secrets, deletes
+data, or submits for review. Locally, review and apply the same file with
+`asc plan --app trove --trove-vault "$TROVE_VAULT"` and (explicitly)
+`asc apply --app trove --trove-vault "$TROVE_VAULT"`, using Trove CLI value
+sources from the `Apple/AppStoreConnectAPI` entry.
+
 ## Favorites
 
 The star and Favorites view use the ordinary KDBX entry tag `Favorite` (matched
