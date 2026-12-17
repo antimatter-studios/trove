@@ -9,7 +9,15 @@ permissions:
   contents: write
   pull-requests: write
 jobs:
+  auto-merge-gate:
+    name: Auto-merge runner gate
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 auto-merge }]
+
   auto-merge:
-    runs-on: ubuntu-latest
+    needs: auto-merge-gate
+    runs-on: ${{ needs.auto-merge-gate.outputs.runner }}
     steps:
       - uses: antimatter-studios/agent-skills/.github/actions/auto-merge@79d737fe3f6c8598f482b36c6925015130c65a4f # pinned by SHA

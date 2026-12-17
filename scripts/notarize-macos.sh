@@ -16,14 +16,49 @@
 # password.
 set -euo pipefail
 
-if [[ "$(uname -s)" != "Darwin" ]]; then
-  echo "notarize-macos: not macOS, nothing to do" >&2
-  exit 0
+if [[ $# -eq 0 ]]; then
+  echo "usage: $0 <file.dmg | App.app | binary> [more...]" >&2
+  exit 2
 fi
 
-if [[ $# -eq 0 ]]; then
-  echo "usage: $0 <file.dmg | binary> [more...]" >&2
-  exit 2
+if [[ "$(uname -s)" != "Darwin" ]]; then
+  # Linux (buildbox-apple / pipeline): notarize with rcodesign and an App Store
+  # Connect API key. Bare binaries are zipped together (they cannot be stapled);
+  # .app/.dmg bundles are submitted and stapled directly.
+  command -v rcodesign >/dev/null || {
+    echo "notarize-macos: rcodesign is not on PATH (use the buildbox-apple image)" >&2
+    exit 1
+  }
+  : "${APPLE_ASC_KEY_ID:?notarize-macos: APPLE_ASC_KEY_ID is not set}"
+  : "${APPLE_ASC_ISSUER_ID:?notarize-macos: APPLE_ASC_ISSUER_ID is not set}"
+  : "${APPLE_ASC_KEY_FILE:?notarize-macos: APPLE_ASC_KEY_FILE is not set}"
+  [[ -f "$APPLE_ASC_KEY_FILE" ]] || { echo "notarize-macos: no key file at $APPLE_ASC_KEY_FILE" >&2; exit 1; }
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  chmod 700 "$work"
+  rcodesign encode-app-store-connect-api-key --output-path "$work/key.json" \
+    "$APPLE_ASC_ISSUER_ID" "$APPLE_ASC_KEY_ID" "$APPLE_ASC_KEY_FILE" >/dev/null
+  submit() {
+    rcodesign notary-submit --api-key-file "$work/key.json" --wait --max-wait-seconds 1800 "$@"
+  }
+  binaries=()
+  for target in "$@"; do
+    if [[ ! -e "$target" ]]; then
+      echo "notarize-macos: no such path: $target" >&2
+      exit 1
+    fi
+    case "$target" in
+      *.dmg|*.app) submit --staple "$target" ;;
+      *) binaries+=("$target") ;;
+    esac
+  done
+  if [[ ${#binaries[@]} -gt 0 ]]; then
+    mkdir -p "$work/bin"
+    cp "${binaries[@]}" "$work/bin/"
+    (cd "$work" && zip -qry binaries.zip bin)
+    submit "$work/binaries.zip"
+  fi
+  exit 0
 fi
 
 : "${APPLE_ID:?notarize-macos: APPLE_ID is not set}"
