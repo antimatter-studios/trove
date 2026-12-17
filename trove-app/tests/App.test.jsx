@@ -246,7 +246,12 @@ describe('app chrome + theme', () => {
     const { container: c } = render(<App />);
     await waitFor(() => expect(c.querySelector('.pane.home')).toBeTruthy());
     expect(document.querySelector('.modal')).toBeNull();
+    expect(c.querySelector('.pane.home')).not.toBeNull();
+    expect(c.querySelector('.home-empty')).toBeTruthy();
     expect(c.textContent).toContain('No databases yet');
+    expect([...c.querySelectorAll('.pane.home button')].some((b) => b.textContent.trim() === 'New database')).toBe(true);
+    expect([...c.querySelectorAll('.pane.home button')].some((b) => b.textContent.trim() === 'Open database')).toBe(true);
+    expect(c.querySelector('.unlock-card')).toBeNull();
     expect(api.listDatabases).toHaveBeenCalled();
   });
 
@@ -257,6 +262,7 @@ describe('app chrome + theme', () => {
     await waitFor(() => expect(c.querySelector('.pane.home')).toBeTruthy());
     await waitFor(() => expect(c.querySelector('.home-db-card .home-db-name')?.textContent).toBe('Personal'));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); });
+    expect(document.querySelector('.modal')).toBeNull();
     expect(api.biometricUnlock).not.toHaveBeenCalled();
     expect(c.querySelector('.unlock-card')).toBeNull();
   });
