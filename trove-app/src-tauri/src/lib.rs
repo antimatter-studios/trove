@@ -2,16 +2,18 @@ mod biometric;
 mod commands;
 
 use commands::{AppState, DatabaseState};
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+use tauri::Emitter;
 #[cfg(desktop)]
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    Manager,
 };
+use tauri::{Manager, RunEvent, Runtime};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(DatabaseState::new(AppState::default()))
         .setup(|app| {
@@ -30,6 +32,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::list_databases,
             commands::register_database,
+            commands::take_opened_urls,
             commands::create_database,
             commands::unlock_database,
             commands::build_info,
@@ -83,8 +86,47 @@ pub fn run() {
             commands::biometric_enroll,
             commands::biometric_forget,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+    app.run(handle_opened_urls);
+}
+
+/// A `.kdbx` opened from the Files app / share sheet arrives as a `RunEvent::Opened`
+/// URL on iOS and macOS. Queue it for the frontend and wake the frontend with an
+/// event; the frontend drains the queue and registers each URL through the
+/// ordinary `register_database` flow so `file://` normalization is shared.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+fn handle_opened_urls<R: Runtime>(app: &tauri::AppHandle<R>, event: RunEvent) {
+    if let RunEvent::Opened { urls } = event {
+        let opened = opened_database_urls(&urls);
+        if opened.is_empty() {
+            return;
+        }
+        {
+            let state = app.state::<DatabaseState>();
+            let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.opened_urls.extend(opened.iter().cloned());
+        }
+        for url in opened {
+            let _ = app.emit("trove-open-database", url);
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
+fn handle_opened_urls<R: Runtime>(_app: &tauri::AppHandle<R>, _event: RunEvent) {}
+
+/// Keep only local `.kdbx` file URLs from the URLs the OS handed us.
+#[cfg_attr(
+    not(any(target_os = "ios", target_os = "macos", test)),
+    allow(dead_code)
+)]
+fn opened_database_urls(urls: &[url::Url]) -> Vec<String> {
+    urls.iter()
+        .filter(|url| url.scheme() == "file")
+        .filter(|url| url.path().to_ascii_lowercase().ends_with(".kdbx"))
+        .map(ToString::to_string)
+        .collect()
 }
 
 /// The menu-bar / system-tray icon with its Show and Quit menu.
@@ -115,5 +157,31 @@ fn reveal<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::opened_database_urls;
+
+    #[test]
+    fn opened_database_urls_keep_only_local_kdbx_files() {
+        let urls = vec![
+            url::Url::parse(
+                "file:///private/var/mobile/Containers/Data/Application/A/inbox/My%20Vault.kdbx",
+            )
+            .unwrap(),
+            url::Url::parse("file:///Users/chris/Vaults/work.KDBX").unwrap(),
+            url::Url::parse("file:///Users/chris/Vaults/notes.txt").unwrap(),
+            url::Url::parse("https://example.com/vault.kdbx").unwrap(),
+        ];
+        assert_eq!(
+            opened_database_urls(&urls),
+            vec![
+                "file:///private/var/mobile/Containers/Data/Application/A/inbox/My%20Vault.kdbx"
+                    .to_string(),
+                "file:///Users/chris/Vaults/work.KDBX".to_string(),
+            ]
+        );
     }
 }

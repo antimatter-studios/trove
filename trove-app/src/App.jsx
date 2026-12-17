@@ -1,5 +1,6 @@
 import React from 'react';
 import { open, save } from '@tauri-apps/plugin-dialog';
+import { listen } from '@tauri-apps/api/event';
 import { Icon } from './icons.jsx';
 import { buildTree, resolveEntryPath, isVisibleIn, recycleBinPath } from './tree.js';
 import * as api from './api.js';
@@ -80,6 +81,33 @@ function fmtLeft(ms) {
   return `${s}s`;
 }
 
+// Phone-sized windows (an iPhone in portrait or landscape) show one pane at a
+// time with a back button. Desktop windows keep the three-pane layout.
+const MOBILE_QUERY = "(max-width: 900px), (pointer: coarse) and (max-width: 1024px)";
+function useIsMobile() {
+  const read = () => {
+    try { return !!(window.matchMedia && window.matchMedia(MOBILE_QUERY).matches); } catch (e) { return false; }
+  };
+  const [mobile, setMobile] = useState(read);
+  useEffect(() => {
+    if (!window.matchMedia) return undefined;
+    const mq = window.matchMedia(MOBILE_QUERY);
+    if (!mq) return undefined;
+    const onChange = () => setMobile(!!mq.matches);
+    onChange();
+    if (mq.addEventListener) {
+      mq.addEventListener("change", onChange);
+      return () => mq.removeEventListener("change", onChange);
+    }
+    if (mq.addListener) {
+      mq.addListener(onChange);
+      return () => mq.removeListener(onChange);
+    }
+    return undefined;
+  }, []);
+  return mobile;
+}
+
 const NO_DATABASE = { id: null, name: "No database", file: "—", path: "", locked: true, entries: [], groups: [], group: "__root", selId: null, query: "", sort: "title", loaded: false };
 
 // Give a fetched DatabaseDto the per-database view state the UI layers on top.
@@ -106,6 +134,9 @@ function App() {
   const setGroup = (g) => { setSyncOpen(false); patch({ group: g }); };
   const setSelId = (id) => patch({ selId: id });
   const setQuery = (q) => patch({ query: q });
+
+  const isMobile = useIsMobile();
+  const [mobilePane, setMobilePane] = useState("list");
 
   const [theme, setTheme] = useState(() => { try { return localStorage.getItem("trove.theme") || "dark"; } catch (e) { return "dark"; } });
   const [accent, setAccent] = useState(() => { try { return localStorage.getItem("trove.accent") || "brass"; } catch (e) { return "brass"; } });
@@ -363,6 +394,43 @@ function App() {
     clearTimeout(plainTimer.current);
     plainTimer.current = setTimeout(() => setPlain(null), 1800);
   };
+  // Register a path or file:// URL as a locked database and select it. Used by
+  // both the native picker and a .kdbx opened from the Files app / share sheet.
+  const openPathRef = useRef(null);
+  const openDatabasePath = async (path) => {
+    let dto;
+    try { dto = await api.registerDatabase(path); } catch (e) { flashPlain("Couldn't open database: " + (e?.message || e)); return; }
+    setDatabases((vs) => vs.some((v) => v.id === dto.id) ? vs : [...vs, withViewState(dto)]);
+    setActiveId(dto.id);
+    setOpenDatabase(false);
+    setSyncOpen(false);
+    setMobilePane("list");
+    flashPlain("Opened " + dto.file + (dto.locked ? " — locked" : ""));
+  };
+  openPathRef.current = openDatabasePath;
+  // The OS hands a document URL to the app on launch or while running
+  // (RunEvent::Opened on iOS/macOS). The backend queues each URL and emits
+  // "trove-open-database"; draining the queue makes cold launch, warm launch
+  // and a re-emitted event process every URL exactly once.
+  useEffect(() => {
+    let alive = true;
+    let unlisten;
+    const drain = async () => {
+      if (typeof api.takeOpenedUrls !== "function") return;
+      let urls;
+      try { urls = await api.takeOpenedUrls(); } catch (e) { return; }
+      if (!alive) return;
+      for (const url of urls || []) await openPathRef.current(url);
+    };
+    Promise.resolve(listen("trove-open-database", () => { drain(); }))
+      .then((off) => {
+        if (!alive) { if (typeof off === "function") off(); return; }
+        unlisten = off;
+        return drain();
+      })
+      .catch(() => {});
+    return () => { alive = false; if (typeof unlisten === "function") unlisten(); };
+  }, []);
   const stopClip = useCallback(() => {
     if (clipTimer.current) {
       clearInterval(clipTimer.current); clipTimer.current = null;
@@ -461,9 +529,11 @@ function App() {
     ]);
     const firstEntry = list[0];
     patch({ locked: false, troveUuid: metadata?.troveUuid || null, entries: list, groups, loaded: true, group: firstEntry?.groupPath || "__root", selId: firstEntry?.id || null });
+    if (isMobile) setMobilePane("list");
   };
   const switchDatabase = (id) => {
     setActiveId(id); setSwitcher(false);
+    setMobilePane("list");
     setSyncOpen(false); setHistoryEntry(null);
     setPalette(false); setForm(null); setTotpImport(null); setDel(null); setRevealed(false);
   };
@@ -535,12 +605,7 @@ function App() {
     } catch (e) { return; }
     if (!picked) return;
     const path = Array.isArray(picked) ? picked[0] : picked;
-    let dto;
-    try { dto = await api.registerDatabase(path); } catch (e) { flashPlain("Couldn't open database: " + (e?.message || e)); return; }
-    setDatabases((vs) => vs.some((v) => v.id === dto.id) ? vs : [...vs, withViewState(dto)]);
-    setActiveId(dto.id);
-    setOpenDatabase(false);
-    flashPlain("Opened " + dto.file + (dto.locked ? " — locked" : ""));
+    await openDatabasePath(path);
   };
 
   const toggleTheme = () => setTheme((t) => (t === "dark" ? "light" : "dark"));
@@ -621,6 +686,7 @@ function App() {
     const groups = await api.createGroup(database.id, path);
     patch({ groups, group: path, selId: null });
     setForm(null);
+    if (isMobile) setMobilePane("list");
     flashPlain("Folder created");
   };
   const saveCustomAttribute = async (entryId, oldName, name, value) => {
@@ -864,19 +930,46 @@ function App() {
           </div>
         </div>
 
+        {/* Phone: one pane at a time with a compact navigation bar. */}
+        {isMobile && !locked && (
+          <div className="mobile-bar">
+            {syncOpen ? (
+              <>
+                <button className="mobile-back" onClick={() => setSyncOpen(false)} aria-label="Back to entries"><Icon name="chevron" size={16} className="back-chev" /> Entries</button>
+                <span className="mobile-title">Database Sync</span>
+              </>
+            ) : mobilePane === "groups" ? (
+              <>
+                <span className="mobile-title">Folders</span>
+                <button className="mobile-action" onClick={() => setMobilePane("list")}>Done</button>
+              </>
+            ) : mobilePane === "detail" ? (
+              <>
+                <button className="mobile-back" onClick={() => setMobilePane("list")} aria-label="Back to entries"><Icon name="chevron" size={16} className="back-chev" /> Entries</button>
+                <span className="mobile-title">{selected ? selected.title : groupTitle}</span>
+              </>
+            ) : (
+              <>
+                <button className="mobile-back" onClick={() => setMobilePane("groups")} aria-label="Show folders"><Icon name="folder" size={16} /> {groupTitle}</button>
+                <span className="mobile-count">{filtered.length}</span>
+              </>
+            )}
+          </div>
+        )}
+
         {/* body */}
         {locked ? (
           <Unlock database={database} onUnlock={unlock} onReady={unlockReady} onChange={() => setSwitcher(true)} onTouchId={touchIdUnlock} onRemember={touchIdRemember} autoUnlock={autoUnlockId === database.id} onAutoUnlock={clearAutoUnlock} />
         ) : (
-          <div className="body" style={{ "--sidebar-w": sidebarW + "px", "--list-w": listW + "px" }}>
-            <Sidebar tree={tree} selectedGroup={syncOpen ? null : group} onSelectGroup={setGroup} onEditGroupTags={setGroupEditor} drag={syncOpen ? null : drag} onDragStart={syncOpen ? undefined : startDrag} database={database} onSwitcher={() => setSwitcher(true)} onEditMetadata={() => setMetadataOpen(true)} onSync={() => setSyncOpen(true)} syncSelected={syncOpen} onNew={openNew} onDataLock={dataLock} idleLabel={idleLabel} />
+          <div className={"body" + (isMobile ? " mobile" : "")} data-pane={isMobile ? (syncOpen ? "sync" : mobilePane) : undefined} style={{ "--sidebar-w": sidebarW + "px", "--list-w": listW + "px" }}>
+            <Sidebar tree={tree} selectedGroup={syncOpen ? null : group} onSelectGroup={(g) => { setGroup(g); if (isMobile) setMobilePane("list"); }} onEditGroupTags={setGroupEditor} drag={syncOpen ? null : drag} onDragStart={syncOpen ? undefined : startDrag} database={database} onSwitcher={() => setSwitcher(true)} onEditMetadata={() => setMetadataOpen(true)} onSync={() => setSyncOpen(true)} syncSelected={syncOpen} onNew={openNew} onDataLock={dataLock} idleLabel={idleLabel} />
             <ResizeHandle
               label="Resize sidebar"
               onDelta={(inc) => setSidebarW((w) => clampW(w + inc, SIDEBAR_MIN, SIDEBAR_MAX))}
               onReset={() => setSidebarW(DEFAULT_SIDEBAR_W)}
             />
             {syncOpen ? <DatabaseSync key={database.id} database={database} databases={databases} onSaved={revisionSaved} onRefreshed={revisionRefreshed} appActions={appActions} /> : <><EntryList
-              entries={filtered} selectedId={selId} onSelect={setSelId}
+              entries={filtered} selectedId={selId} onSelect={(id) => { setSelId(id); if (isMobile) setMobilePane("detail"); }}
               title={groupTitle} subtitle={groupSub} sort={sort} onCycleSort={cycleSort}
               query={query} onQuery={setQuery} searchRef={searchRef} databaseName={database.name}
               drag={drag} onDragStart={startDrag}
@@ -904,7 +997,7 @@ function App() {
 
         {/* overlays */}
         {historyEntry && !database.locked && <EntryHistoryModal key={database.id + historyEntry.id} database={database} entry={historyEntry} onClose={() => setHistoryEntry(null)} onSaved={revisionSaved} />}
-        {palette && <CommandPalette entries={entries} actions={paletteActions} onClose={() => setPalette(false)} onOpenEntry={(id) => { setSyncOpen(false); const entry = entries.find((item) => item.id === id); patch({ selId: id, group: entry?.groupPath || "__root" }); }} />}
+        {palette && <CommandPalette entries={entries} actions={paletteActions} onClose={() => setPalette(false)} onOpenEntry={(id) => { setSyncOpen(false); const entry = entries.find((item) => item.id === id); patch({ selId: id, group: entry?.groupPath || "__root" }); if (isMobile) setMobilePane("detail"); }} />}
         {form && <EntryForm key={form.entry ? form.entry.id : "new"} entry={form.entry} detail={form.detail} group={group} onClose={() => setForm(null)} onSave={saveEntry} onCreateFolder={createFolder} onDelete={(e) => { setForm(null); setDel(e); }} />}
         {totpImport && <TotpImportModal entry={totpImport} onClose={() => setTotpImport(null)} onSave={saveTotpImport} />}
         {groupEditor && <EditFolderModal group={groupEditor} entries={entries} databaseId={database?.id} onClose={() => setGroupEditor(null)} onSave={saveGroupTags} onDelete={deleteFolder} />}

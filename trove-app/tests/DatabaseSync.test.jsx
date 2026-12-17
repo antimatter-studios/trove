@@ -2,7 +2,8 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-vi.mock('../src/api.js', () => ({ getEntryRevisions: vi.fn(), applyEntryRevision: vi.fn(), listRevisionEntries: vi.fn(), databaseChangedOnDisk: vi.fn(), reloadDatabase: vi.fn() }));
+vi.mock('../src/api.js', () => ({
+  takeOpenedUrls: vi.fn(() => Promise.resolve([])), getEntryRevisions: vi.fn(), applyEntryRevision: vi.fn(), listRevisionEntries: vi.fn(), databaseChangedOnDisk: vi.fn(), reloadDatabase: vi.fn() }));
 import * as api from '../src/api.js';
 import { DatabaseSync, RevisionComparison } from '../src/DatabaseSync.jsx';
 

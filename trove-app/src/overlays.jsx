@@ -128,8 +128,16 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, 
     return () => { dead = true; };
   }, [database.id]);
   React.useEffect(() => { ref.current && ref.current.focus(); }, [database.id]);
-  // Reset transient state when the target database changes.
-  React.useEffect(() => { setPw(""); setErr(false); setBusy(false); }, [database.id]);
+  // Reset transient state when the target database changes. The initial
+  // placeholder -> registered database update is not a database switch: a
+  // password typed while the recents load must not be wiped by this effect.
+  const lastDatabaseId = React.useRef(null);
+  React.useEffect(() => {
+    const previous = lastDatabaseId.current;
+    lastDatabaseId.current = database.id;
+    if (previous === null || previous === database.id) return;
+    setPw(""); setErr(false); setBusy(false);
+  }, [database.id]);
 
   const submit = async (e) => {
     e && e.preventDefault();

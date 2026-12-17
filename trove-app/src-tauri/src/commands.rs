@@ -172,6 +172,10 @@ impl Default for Settings {
 #[derive(Default)]
 pub struct AppState {
     pub databases: BTreeMap<String, RegisteredDatabase>,
+    /// `.kdbx` file URLs delivered by the OS (Files app / share sheet) and
+    /// not yet drained by the UI. The window can still be loading when the
+    /// open URL arrives on a cold launch, so the queue outlives that race.
+    pub opened_urls: Vec<String>,
 }
 
 /// Tauri-managed handle to [`AppState`].
