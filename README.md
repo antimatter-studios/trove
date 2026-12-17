@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.29.0
+Entries without a one-time password can add one from the desktop app by pasting an `otpauth://` link or choosing a QR image, with a preview before saving. Release builds show their build number in the title bar, e.g. `0.29.0 (3)` on TestFlight, and biometric unlock comes to the iPhone with Face ID or Touch ID, reopening the last database on launch. The iPhone app icon matches the desktop app, and CI auto-merges ready same-repository PRs once the required checks pass.
+
 ### v0.28.1
 The iPhone app shows the Trove icon and can open a database picked in the Files app; creating a database there also works. The `trove-core` crate builds for crates.io again, and CI's deny checks no longer depend on Docker Hub.
 

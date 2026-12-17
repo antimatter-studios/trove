@@ -4,6 +4,20 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.29.0 — 2026-12-17
+
+**Two-factor import UI and build numbers in the app.** Entries without a
+one-time password now have an Add 2FA action in the desktop app: paste an
+`otpauth://` URI or choose a QR image, preview the parsed issuer, account,
+digits, period and algorithm, and save it so the live code appears. Release
+builds show their build number beside the version in the title bar, e.g.
+`0.29.0 (3)` on TestFlight, and CI asks GitHub to auto-merge ready
+same-repository PRs once CI, Desktop CI and iOS CI pass. Biometric unlock
+now works on the iPhone with Face ID or Touch ID, and Trove remembers the last
+open database to prompt for unlock on launch. The iPhone app icon now matches
+the desktop app artwork, and the `.buildbox.toml` header documents that the
+build image runs on Linux x86-64, Linux arm64 and Mac hosts.
+
 ## v0.28.1 — 2026-12-16
 
 **Fixes for the iPhone app and the crates.io release.** The iPhone app now uses
