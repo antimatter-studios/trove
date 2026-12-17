@@ -89,8 +89,8 @@ opt-level = 3
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
 
-# macOS only: Touch ID (LocalAuthentication) plus the login keychain that holds
-# the password it gates. `LAContext` needs no entitlement — verified from an
+# macOS: Touch ID (LocalAuthentication) plus the login keychain that holds the
+# password it gates. `LAContext` needs no entitlement — verified from an
 # unsigned binary — so the prompt works without a provisioning profile.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-local-authentication = { version = "0.3", features = ["LAContext", "LAError"] }
@@ -98,6 +98,18 @@ objc2-foundation = { version = "0.3", features = ["NSString", "NSError"] }
 objc2 = "0.6"
 block2 = "0.6"
 security-framework = "3"
+
+# iOS: Face ID / Touch ID via LocalAuthentication for availability, and the
+# data-protection keychain with biometry access control for the stored password.
+# The keychain operation itself shows the system prompt, so no extra
+# entitlement or provisioning profile is needed for the app's own keychain.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-local-authentication = { version = "0.3", features = ["LAContext", "LAError"] }
+objc2-foundation = { version = "0.3", features = ["NSString", "NSError"] }
+objc2 = "0.6"
+core-foundation = "0.10"
+core-foundation-sys = "0.8"
+security-framework-sys = "2.17"
 
 # Its own workspace root, so cargo stops here rather than walking up into an
 # enclosing checkout (a git worktree nested inside another clone of this repo).

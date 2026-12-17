@@ -4574,6 +4574,8 @@ version = "0.28.1"
 dependencies = [
  "base64 0.23.1",
  "block2",
+ "core-foundation",
+ "core-foundation-sys",
  "image",
  "keepass 0.15.5",
  "objc2",
@@ -4583,6 +4585,7 @@ dependencies = [
  "qrcode",
  "rqrr",
  "security-framework",
+ "security-framework-sys",
  "serde",
  "serde_json",
  "tauri",

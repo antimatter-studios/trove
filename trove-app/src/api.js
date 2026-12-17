@@ -202,7 +202,7 @@ export const databaseChangedOnDisk = (id) =>
 
 // reload_database(id) -> entries
 export const reloadDatabase = (id) => invoke('reload_database', { id }).then(normEntries);
-/* ---- Touch ID (macOS) ---- */
+/* ---- Biometric unlock (macOS Touch ID, iOS Face ID / Touch ID) ---- */
 
 // biometric_status(id) -> { available, enrolled }
 // Asked when the unlock screen draws rather than cached: biometry disappears
