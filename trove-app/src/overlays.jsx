@@ -58,7 +58,7 @@ function UnlockProgress({ progress }) {
   );
 }
 
-function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, autoUnlock, onAutoUnlock }) {
+function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, autoUnlock, onAutoUnlock, hideTitle }) {
   const bioName = biometricName();
   const [pw, setPw] = React.useState("");
   // { available, enrolled } — asked per database, and again whenever this screen
@@ -224,7 +224,7 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, 
       <div className="unlock-desk embed">
         <div className="unlock-card">
           <div className="ul-lock working"><Icon name="unlock" size={28} /></div>
-          <div className="ul-h">Unlocking {database.name}</div>
+          {!hideTitle && <div className="ul-h">Unlocking {database.name}</div>}
           <div className="ul-sub">Decrypting and handing your keys to the machine.</div>
           <UnlockProgress progress={progress} />
         </div>
@@ -236,7 +236,7 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, 
     <div className="unlock-desk embed">
       <form className="unlock-card" onSubmit={submit}>
         <div className="ul-lock"><Icon name="lock" size={28} /></div>
-        <div className="ul-h">Unlock {database.name}</div>
+        {!hideTitle && <div className="ul-h">Unlock {database.name}</div>}
         <div className="ul-sub">Enter your master password to decrypt the database.</div>
 
         <div className="database-chip">
