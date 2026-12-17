@@ -1014,6 +1014,7 @@ function App() {
         {isMobile && (
           <MobileHeader
             hasDatabases={databases.length > 0}
+            version={buildLabel}
             onHome={goHome}
             onTotp={openTotpList}
             onOpenDatabase={() => setOpenDatabase(true)}
@@ -1084,11 +1085,13 @@ function App() {
             <>
               <Home
                 databases={databases}
-                version={buildLabel}
                 mobile={isMobile}
                 onOpenDatabase={(db) => openDatabaseFromHome(db)}
                 onUnlockDatabase={(db) => openDatabaseFromHome(db)}
                 onOpenTotp={openTotpList}
+                onOpenEntry={openTotpEntry}
+                onCopy={copy}
+                copiedKey={copiedKey}
                 onOpenDatabasePicker={openDatabasePicker}
                 onNewDatabase={newDatabaseFromHome}
               />

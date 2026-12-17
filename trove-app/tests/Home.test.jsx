@@ -104,8 +104,8 @@ describe('Home landing view', () => {
     expect(container.querySelector('.home-db-card[data-database-id="v2"]')).toHaveTextContent('Personal');
     expect(container.querySelector('.home-db-card[data-database-id="v2"]')).toHaveTextContent('Locked');
     expect(container.querySelector('.home-db-card[data-database-id="v2"] .home-db-action')).toHaveTextContent('Unlock');
-    expect(container.querySelector('.totp-card')).toHaveTextContent('Two-Factor Authentication');
-    expect(container.querySelector('.totp-card')).toHaveTextContent('View live one-time codes');
+    expect(container.querySelector('.home-totp .home-sec-label')).toHaveTextContent('Two-Factor Authentication');
+    expect(container.querySelector('.home-totp .home-view-all')).toHaveTextContent('View all');
     expect(container.textContent).toContain('Open database');
     expect(container.textContent).toContain('New database');
   });
@@ -141,12 +141,13 @@ describe('Home landing view', () => {
 });
 
 describe('Home version and mobile polish', () => {
-  it('shows the build version top right in the existing buildLabel format', async () => {
+  it('shows the build version under the brand in the phone header', async () => {
+    setMobile(true);
     api.buildInfo.mockResolvedValue({ version: '0.31.0', buildNumber: '5', mode: '', commit: '' });
     api.listDatabases.mockResolvedValue([UNLOCKED]);
     const { container } = render(<App />);
-    await waitFor(() => expect(container.querySelector('.home-version')).toHaveTextContent('0.31.0 (5)'));
-    expect(container.querySelector('.home-topline .home-version')).toBeTruthy();
+    await waitFor(() => expect(container.querySelector('.mobile-header .mobile-brand-version')).toHaveTextContent('0.31.0 (5)'));
+    expect(container.querySelector('.pane.home .home-version')).toBeFalsy();
   });
 
   it('simplifies Home on mobile: no generic title, Settings or Quick actions, with 2FA first and one set of database controls', async () => {
@@ -160,8 +161,8 @@ describe('Home version and mobile polish', () => {
     const header = container.querySelector('.mobile-header');
     expect(header).toBeTruthy();
     const img = header.querySelector('.mobile-brand img');
-    expect(img.getAttribute('width')).toBe('28');
-    expect(img.getAttribute('height')).toBe('28');
+    expect(img.getAttribute('width')).toBe('38');
+    expect(img.getAttribute('height')).toBe('38');
     expect(header.querySelector('.mobile-brand-name').textContent).toBe('Trove');
     expect(header.querySelector('[aria-label="Settings"]')).toBeTruthy();
     expect(container.querySelector('.mobile-bar')).toBeFalsy();
@@ -171,11 +172,12 @@ describe('Home version and mobile polish', () => {
     expect(home.querySelector('.home-link')).toBeFalsy();
     expect(home.querySelector('.home-hero')).toBeFalsy();
 
-    // 2FA quick action is at the top, version at top right.
+    // The Two-Factor Authentication section comes first; the version sits
+    // under the brand in the header.
     const scroll = home.querySelector('.home-scroll');
-    expect(scroll.firstElementChild.classList.contains('home-topline')).toBe(true);
-    expect(scroll.querySelector('.home-topline .totp-card')).toHaveTextContent('Two-Factor Authentication');
-    expect(scroll.querySelector('.home-version')).toHaveTextContent('0.30.0 (1)');
+    expect(scroll.firstElementChild.classList.contains('home-totp')).toBe(true);
+    expect(scroll.querySelector('.home-totp .home-sec-label')).toHaveTextContent('Two-Factor Authentication');
+    expect(header.querySelector('.mobile-brand-version')).toHaveTextContent('0.30.0 (1)');
 
     // Databases section and only one New / Open database control each.
     expect(home.querySelectorAll('.home-db-card')).toHaveLength(2);
@@ -185,7 +187,7 @@ describe('Home version and mobile polish', () => {
     expect(home.querySelector('.home-empty-actions')).toBeFalsy();
 
     // The 2FA action opens the page; its title is in the mobile bar, not repeated.
-    fireEvent.click(home.querySelector('.totp-card'));
+    fireEvent.click(home.querySelector('.home-view-all'));
     await waitFor(() => expect(container.querySelector('.pane.totp')).toBeTruthy());
     expect(container.querySelector('.mobile-title').textContent).toBe('Two-Factor Authentication');
     expect(container.querySelector('.totp-head h2')).toBeFalsy();
@@ -216,8 +218,10 @@ describe('Home version and mobile polish', () => {
     expect(html).toContain('viewport-fit=cover');
     expect(css).toMatch(/html, body \{[^}]*overflow-x: hidden/);
     expect(css).toMatch(/#root \{[^}]*overflow-x: hidden/);
-    expect(css).toMatch(/\.mobile-brand img \{[^}]*width: 28px; height: 28px/);
+    expect(css).toMatch(/\.mobile-brand img \{[^}]*width: 38px; height: 38px/);
     expect(css).toMatch(/\.mobile-brand-name \{[^}]*font-size: 24px/);
+    // New / Open database: icon and label on one centred row, at touch height.
+    expect(css).toMatch(/\.home-bottom-actions > button \{[^}]*height: 44px;[^}]*display: inline-flex; align-items: center; justify-content: center; gap: 8px/);
     expect(css).toMatch(/\.body\.mobile \.popover,[^}]*max-width: calc\(100vw - 20px\)/);
     expect(css).toMatch(/\.body\.mobile \.list-head \.lh-title,[^}]*display: none/);
     expect(css).toMatch(/\.body\.mobile \.sync-body \{[^}]*flex-direction: column/);
@@ -232,7 +236,7 @@ describe('Two-Factor Authentication codes list', () => {
     try {
       const { container } = render(<App />);
       await waitFor(() => expect(container.querySelector('.home-db-card')).toBeTruthy());
-      fireEvent.click(container.querySelector('.totp-card'));
+      fireEvent.click(container.querySelector('.home-view-all'));
       await waitFor(() => expect(container.querySelector('.pane.totp')).toBeTruthy());
       expect(container.querySelector('.pane.home')).toBeFalsy();
       await waitFor(() => expect(container.querySelector('.totp-code')?.textContent).toBe('012 345'));
@@ -272,11 +276,10 @@ describe('Two-Factor Authentication codes list', () => {
     const { container, unmount } = render(<App />);
     // Flush listDatabases and the lazy entry load while fake timers are off the real clock.
     for (let i = 0; i < 6; i += 1) await act(async () => { await Promise.resolve(); });
-    fireEvent.click(container.querySelector('.totp-card'));
-    for (let i = 0; i < 6; i += 1) await act(async () => { await Promise.resolve(); });
-    expect(container.querySelector('.totp-code')?.textContent).toBe('012 345');
+    // Home's preview row shows the live code and refreshes it at rollover.
+    expect(container.querySelector('.home-totp .totp-code')?.textContent).toBe('012 345');
     await act(() => vi.advanceTimersByTimeAsync(2001));
-    expect(container.querySelector('.totp-code')?.textContent).toBe('0708 1804');
+    expect(container.querySelector('.home-totp .totp-code')?.textContent).toBe('0708 1804');
     expect(api.getTotp).toHaveBeenCalledTimes(2);
     unmount();
     await act(() => vi.advanceTimersByTimeAsync(40_000));
@@ -289,7 +292,7 @@ describe('Two-Factor Authentication codes list', () => {
     const { container } = render(<App />);
     await waitFor(() => expect(container.querySelector('.home-db-card')).toBeTruthy());
     await act(async () => { await Promise.resolve(); });
-    fireEvent.click(container.querySelector('.totp-card'));
+    fireEvent.click(container.querySelector('.home-view-all'));
     await waitFor(() => expect(container.querySelector('.totp-empty')).toBeTruthy());
     expect(container.querySelector('.totp-empty')).toHaveTextContent('No two-factor authentication codes');
     expect(container.querySelectorAll('.totp-row')).toHaveLength(0);
@@ -312,5 +315,44 @@ describe('Two-Factor Authentication codes list', () => {
     expect(locked).toHaveTextContent('Personal');
     fireEvent.click(locked.querySelector('.home-db-action'));
     await waitFor(() => expect(container.querySelector('.unlock-card .ul-field input')).toBeTruthy());
+  });
+});
+
+describe('Home Two-Factor Authentication section', () => {
+  const totp = (n) => ({ ...ENTRY, id: `t${n}`, path: `work/site${n}`, title: `Site ${n}`, hasTotp: true });
+
+  it('previews the first three codes in list order and opens the full list from View all', async () => {
+    api.listDatabases.mockResolvedValue([UNLOCKED]);
+    api.listEntries.mockResolvedValue([totp(1), PLAIN_ENTRY, totp(2), totp(3), totp(4), totp(5)]);
+    api.getTotp.mockResolvedValue({ code: '123456', period: 30, validForSecs: 20 });
+    const { container } = render(<App />);
+    await waitFor(() => expect(container.querySelectorAll('.home-totp .totp-row')).toHaveLength(3));
+    const titles = [...container.querySelectorAll('.home-totp .totp-row-title')].map((el) => el.textContent);
+    expect(titles).toEqual(['Site 1', 'Site 2', 'Site 3']);
+    expect(container.querySelector('.home-totp .home-sec-sub')).toHaveTextContent('5 codes');
+    await waitFor(() => expect(container.querySelector('.home-totp .totp-code')?.textContent).toBe('123 456'));
+
+    fireEvent.click(container.querySelector('.home-totp .home-view-all'));
+    await waitFor(() => expect(container.querySelector('.pane.totp')).toBeTruthy());
+    await waitFor(() => expect(container.querySelectorAll('.pane.totp .totp-row')).toHaveLength(5));
+  });
+
+  it('says why there are no codes: no database, all locked, or none with 2FA', async () => {
+    api.listDatabases.mockResolvedValue([]);
+    const first = render(<App />);
+    await waitFor(() => expect(first.container.querySelector('.home-totp-empty')).toHaveTextContent('Open a database'));
+    first.unmount();
+
+    api.listDatabases.mockResolvedValue([LOCKED]);
+    const second = render(<App />);
+    await waitFor(() => expect(second.container.querySelector('.home-totp-empty')).toHaveTextContent('Unlock a database'));
+    second.unmount();
+
+    api.listDatabases.mockResolvedValue([UNLOCKED]);
+    api.listEntries.mockResolvedValue([PLAIN_ENTRY]);
+    const third = render(<App />);
+    await waitFor(() => expect(third.container.querySelector('.home-db-card')).toBeTruthy());
+    await waitFor(() => expect(third.container.querySelector('.home-totp-empty')).toHaveTextContent('No one-time codes yet'));
+    expect(third.container.querySelector('.home-totp .home-view-all')).toBeTruthy();
   });
 });

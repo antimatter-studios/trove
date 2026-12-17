@@ -3,21 +3,57 @@ import { Icon, TYPE_ICON } from './icons.jsx';
 import { useTotp, formatTotpCode } from './totp.js';
 // Trove — Home landing view and the Two-Factor Authentication codes list.
 
-function Home({ databases, version, onOpenDatabase, onUnlockDatabase, onOpenTotp, onOpenDatabasePicker, onNewDatabase }) {
+// How many live codes Home previews before "View all".
+const HOME_TOTP_PREVIEW = 3;
+
+// Entries with a one-time code, in the order the 2FA screen lists them.
+function totpEntries(databases) {
+  return databases
+    .filter((db) => !db.locked)
+    .flatMap((db) => (db.entries || []).filter((entry) => entry.hasTotp).map((entry) => ({ db, entry })));
+}
+
+function Home({ databases, onOpenDatabase, onUnlockDatabase, onOpenTotp, onOpenEntry, onCopy, copiedKey, onOpenDatabasePicker, onNewDatabase }) {
+  const codes = totpEntries(databases);
+  const preview = codes.slice(0, HOME_TOTP_PREVIEW);
+  const totpEmpty = databases.length === 0
+    ? "Open a database to see its one-time codes here."
+    : databases.every((db) => db.locked)
+      ? "Unlock a database to see its one-time codes."
+      : "No one-time codes yet. Add 2FA to an entry and its code appears here.";
   return (
     <div className="pane home" role="region" aria-label="Home">
       <div className="home-scroll">
-        <div className="home-topline">
-          <button className="home-card totp-card" onClick={onOpenTotp}>
-            <span className="home-card-icon"><Icon name="shield" size={22} /></span>
-            <span className="home-card-copy">
-              <span className="home-card-title">Two-Factor Authentication</span>
-              <span className="home-card-sub">View live one-time codes</span>
-            </span>
-            <Icon name="chevron" size={16} className="home-card-chev" />
+        <section className="home-totp" aria-label="Two-Factor Authentication">
+          <div className="home-section-head">
+            <div>
+              <div className="home-sec-label">Two-Factor Authentication</div>
+              {codes.length > 0 && (
+                <div className="home-sec-sub">{codes.length} {codes.length === 1 ? "code" : "codes"}</div>
+              )}
+            </div>
+          </div>
+          {preview.length > 0 ? (
+            <div className="totp-rows">
+              {preview.map(({ db, entry }) => (
+                <TotpCodeRow
+                  key={`${db.id}:${entry.id}`}
+                  databaseId={db.id}
+                  databaseName={db.name}
+                  entry={entry}
+                  onOpen={onOpenEntry}
+                  onCopy={onCopy}
+                  copiedKey={copiedKey}
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="home-totp-empty">{totpEmpty}</p>
+          )}
+          <button type="button" className="btn-ghost home-view-all" onClick={onOpenTotp}>
+            View all <Icon name="chevron" size={14} />
           </button>
-          {version && <span className="home-version" title={`Trove ${version}`}>{version}</span>}
-        </div>
+        </section>
 
         <div className="home-section-head">
           <div>
@@ -217,12 +253,15 @@ function TwoFactorList({ databases, onOpenEntry, onUnlockDatabase, onCopy, copie
   );
 }
 
-function MobileHeader({ onHome, onTotp, onOpenDatabase, onSettings, onSwitcher, hasDatabases }) {
+function MobileHeader({ onHome, onTotp, onOpenDatabase, onSettings, onSwitcher, hasDatabases, version }) {
   return (
     <header className="mobile-header">
       <div className="mobile-brand">
-        <img src="/favicon.svg" alt="" width="28" height="28" />
-        <span className="mobile-brand-name">Trove</span>
+        <img src="/favicon.svg" alt="" width="38" height="38" />
+        <span className="mobile-brand-text">
+          <span className="mobile-brand-name">Trove</span>
+          {version && <span className="mobile-brand-version" title={`Trove ${version}`}>{version}</span>}
+        </span>
       </div>
       <div className="mobile-header-actions">
         <button type="button" className="mobile-header-btn" aria-label="Home" title="Home" onClick={onHome}>
