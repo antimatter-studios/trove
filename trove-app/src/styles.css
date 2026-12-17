@@ -963,3 +963,17 @@ textarea.inp { height: auto; padding: 10px 12px; resize: vertical; line-height: 
 .fd-row { display: flex; align-items: center; gap: 10px; }
 .fd-label { flex: 1; font-size: 12.5px; color: var(--text-dim); }
 .fd-row .inp { width: 14em; height: 28px; }
+
+/* ---- add 2FA import ---- */
+.totp-qr-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.totp-hint { font-size: 11.5px; color: var(--text-faint); }
+.totp-source { font-size: 11.5px; color: var(--text-faint); }
+.totp-source span { font-family: var(--font-mono); color: var(--text-dim); }
+.totp-preview {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 14px; border: 1px solid var(--accent-line); border-radius: 10px;
+  background: var(--accent-dim);
+}
+.totp-preview-row { display: flex; align-items: baseline; gap: 12px; font-size: 12.5px; }
+.totp-preview-row > span { width: 72px; flex: none; color: var(--text-dim); font-weight: 600; font-size: 11.5px; }
+.totp-preview-row > strong { font-weight: 500; color: var(--text); font-family: var(--font-mono); overflow-wrap: anywhere; }

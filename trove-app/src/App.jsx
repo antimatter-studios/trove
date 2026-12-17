@@ -7,7 +7,7 @@ import { Sidebar, EntryList, Detail } from './views.jsx';
 import { DatabaseSync, EntryHistoryModal } from './DatabaseSync.jsx';
 import { useDragController, DragGhost, rowAt, overList } from './drag.jsx';
 import { dropZone, indexTree, resolveGroupDrop, resolveEntryDrop } from './dnd.js';
-import { Unlock, CommandPalette, EntryForm, ConfirmDelete, HelpModal, ThemeMenu, DatabaseSwitcher, DatabaseMetadataModal, OpenDatabaseModal, ClipboardToast, PlainToast, SettingsModal, NewDatabaseModal, EditFolderModal } from './overlays.jsx';
+import { Unlock, CommandPalette, EntryForm, TotpImportModal, ConfirmDelete, HelpModal, ThemeMenu, DatabaseSwitcher, DatabaseMetadataModal, OpenDatabaseModal, ClipboardToast, PlainToast, SettingsModal, NewDatabaseModal, EditFolderModal } from './overlays.jsx';
 // Trove — main app (multi-database, backed by real .kdbx files via src/api.js)
 
 const { useState, useEffect, useRef, useCallback } = React;
@@ -106,6 +106,7 @@ function App() {
 
   const [palette, setPalette] = useState(false);
   const [form, setForm] = useState(null);
+  const [totpImport, setTotpImport] = useState(null);
   const [groupEditor, setGroupEditor] = useState(null);
   const [del, setDel] = useState(null);
   const [help, setHelp] = useState(false);
@@ -255,7 +256,7 @@ function App() {
   }, [filtered, selId, patch]);
 
   const selected = entries.find((e) => e.id === selId) || null;
-  const anyOverlay = palette || form || del || help || openDatabase || metadataOpen || historyEntry;
+  const anyOverlay = palette || form || totpImport || del || help || openDatabase || metadataOpen || historyEntry;
 
   // ---- fetch secret detail (notes / custom fields / password) on selection ----
   // Re-runs on selection change AND when the selected entry's content changes:
@@ -395,7 +396,7 @@ function App() {
   const dataLock = useCallback(async () => {
     stopClip();
     setSyncOpen(false); setHistoryEntry(null);
-    setPalette(false); setForm(null); setDel(null);
+    setPalette(false); setForm(null); setTotpImport(null); setDel(null);
     const id = activeId;
     await lockOne(id, true);
     const next = databases.find((v) => v.id !== id && !v.locked);
@@ -407,7 +408,7 @@ function App() {
   const appLock = useCallback(async () => {
     stopClip();
     setSyncOpen(false); setHistoryEntry(null);
-    setPalette(false); setForm(null); setDel(null);
+    setPalette(false); setForm(null); setTotpImport(null); setDel(null);
     const open = databases.filter((v) => !v.locked).map((v) => v.id);
     for (const id of open) await lockOne(id, false);
   }, [databases, lockOne, stopClip]);
@@ -437,7 +438,7 @@ function App() {
   const switchDatabase = (id) => {
     setActiveId(id); setSwitcher(false);
     setSyncOpen(false); setHistoryEntry(null);
-    setPalette(false); setForm(null); setDel(null); setRevealed(false);
+    setPalette(false); setForm(null); setTotpImport(null); setDel(null); setRevealed(false);
   };
   const revisionRefreshed = async (id = database.id) => {
     const [entries, groups] = await Promise.all([api.listEntries(id), api.listGroups(id)]);
@@ -572,6 +573,18 @@ function App() {
     }));
     setForm(null);
     flashPlain(orig ? "Entry saved" : "Entry added");
+  };
+  const saveTotpImport = async (uri) => {
+    const target = totpImport;
+    if (!target) return;
+    await api.setEntryTotp(database.id, target.id, uri);
+    const entries = await api.listEntries(database.id);
+    patch({ entries });
+    if (selId === target.id) {
+      try { setDetail(await api.getEntryDetail(database.id, target.id)); } catch (e) {}
+    }
+    setTotpImport(null);
+    flashPlain("Two-factor authentication added");
   };
   const createFolder = async (typedPath) => {
     const path = typedPath;
@@ -724,6 +737,7 @@ function App() {
         if (switcher) return setSwitcher(false);
         if (themeMenu) return setThemeMenu(false);
         if (openDatabase) return setOpenDatabase(false);
+        if (totpImport) return setTotpImport(null);
         if (form) return setForm(null);
         if (del) return setDel(null);
         if (help) return setHelp(false);
@@ -849,6 +863,7 @@ function App() {
               onCopy={copy} copiedKey={copiedKey}
               onEdit={openEdit} onDelete={(e) => setDel(e)} onToggleFav={toggleFav}
               onSaveAttribute={saveCustomAttribute} onDeleteAttribute={deleteCustomAttribute}
+              onAddTotp={(e) => setTotpImport(e)}
               revealed={revealed} onToggleReveal={() => setRevealed((r) => !r)}
               onToggleAgentKey={toggleAgentKey}
               onHistory={setHistoryEntry}
@@ -861,6 +876,7 @@ function App() {
         {historyEntry && !database.locked && <EntryHistoryModal key={database.id + historyEntry.id} database={database} entry={historyEntry} onClose={() => setHistoryEntry(null)} onSaved={revisionSaved} />}
         {palette && <CommandPalette entries={entries} actions={paletteActions} onClose={() => setPalette(false)} onOpenEntry={(id) => { setSyncOpen(false); const entry = entries.find((item) => item.id === id); patch({ selId: id, group: entry?.groupPath || "__root" }); }} />}
         {form && <EntryForm key={form.entry ? form.entry.id : "new"} entry={form.entry} detail={form.detail} group={group} onClose={() => setForm(null)} onSave={saveEntry} onCreateFolder={createFolder} onDelete={(e) => { setForm(null); setDel(e); }} />}
+        {totpImport && <TotpImportModal entry={totpImport} onClose={() => setTotpImport(null)} onSave={saveTotpImport} />}
         {groupEditor && <EditFolderModal group={groupEditor} entries={entries} databaseId={database?.id} onClose={() => setGroupEditor(null)} onSave={saveGroupTags} onDelete={deleteFolder} />}
         {del && <ConfirmDelete entry={del} onCancel={() => setDel(null)} onConfirm={doDelete} />}
         {help && <HelpModal onClose={() => setHelp(false)} />}

@@ -1,5 +1,6 @@
 import React from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { Icon, TYPE_ICON } from './icons.jsx';
 import * as api from './api.js';
 import { baseGroup, displayEntryPath, resolveEntryPath } from './tree.js';
@@ -524,6 +525,160 @@ function EntryForm({ entry, detail, group, onClose, onSave, onCreateFolder, onDe
           <button className="btn-primary" onClick={save} disabled={busy}>{editing ? "Save changes" : itemType === "folder" ? "Create folder" : "Add entry"}</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ============ ADD 2FA ============ */
+// Import an entry's TOTP seed either from a QR screenshot or from a pasted
+// otpauth:// URI. Both go through the backend parser so the preview shown here
+// is the same data that will be stored, including defaults the URI left out.
+function TotpImportModal({ entry, onClose, onSave }) {
+  const [uri, setUri] = React.useState("");
+  const [preview, setPreview] = React.useState(null);
+  const [source, setSource] = React.useState("");
+  const [error, setError] = React.useState("");
+  const [checking, setChecking] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+  const inputRef = React.useRef(null);
+  React.useEffect(() => { inputRef.current && inputRef.current.focus(); }, []);
+
+  const checkUri = async (event) => {
+    event && event.preventDefault();
+    if (checking || saving) return;
+    const text = uri.trim();
+    if (!text) {
+      setPreview(null);
+      setError("Paste an otpauth://totp/ URI or choose a QR image.");
+      return;
+    }
+    setChecking(true);
+    setError("");
+    setPreview(null);
+    try {
+      const result = await api.parseTotpUri(text);
+      setPreview(result);
+      setSource("");
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const browseQr = async () => {
+    if (checking || saving) return;
+    let picked;
+    try {
+      picked = await openDialog({
+        multiple: false,
+        directory: false,
+        filters: [{ name: "QR image", extensions: ["png", "jpg", "jpeg"] }],
+      });
+    } catch (e) {
+      setError(String(e));
+      return;
+    }
+    if (!picked) return;
+    const path = Array.isArray(picked) ? picked[0] : picked;
+    setChecking(true);
+    setError("");
+    setPreview(null);
+    try {
+      const result = await api.decodeTotpQr(path);
+      setPreview(result);
+      setUri(result.uri || "");
+      setSource(String(path).split("/").pop() || String(path));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const confirm = async () => {
+    if (!preview || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(preview.uri || uri.trim());
+    } catch (e) {
+      setSaving(false);
+      setError(String(e));
+    }
+  };
+
+  const busy = checking || saving;
+  const title = entry && entry.title ? entry.title : entry && entry.path ? entry.path : "entry";
+
+  return (
+    <div className="scrim center" onMouseDown={onClose}>
+      <form
+        role="dialog" aria-modal="true" aria-label="Add 2FA"
+        className="modal" style={{ width: "min(520px, 94%)" }}
+        onMouseDown={(e) => e.stopPropagation()}
+        onSubmit={checkUri}
+      >
+        <div className="modal-head">
+          <div className="mh-badge"><Icon name="shield" size={18} /></div>
+          <div>
+            <h2>Add 2FA</h2>
+            <p>Paste an otpauth:// URI or scan a QR image for {title}</p>
+          </div>
+          <button type="button" className="icon-btn" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close">
+            <Icon name="x" size={18} />
+          </button>
+        </div>
+        <div className="modal-body">
+          <div className="fld">
+            <label htmlFor="totp-uri">Authenticator URI</label>
+            <div className="pw-row">
+              <input
+                id="totp-uri" ref={inputRef} className="inp mono"
+                value={uri} spellCheck="false" autoComplete="off"
+                placeholder="otpauth://totp/Issuer:account?secret=…"
+                onChange={(e) => { setUri(e.target.value); setPreview(null); setSource(""); setError(""); }}
+              />
+              <button type="submit" className="btn-ghost" disabled={busy || !uri.trim()}>
+                {checking ? "Checking…" : "Preview"}
+              </button>
+            </div>
+          </div>
+          <div className="fld">
+            <label>Or scan a QR image</label>
+            <div className="totp-qr-row">
+              <button type="button" className="btn-ghost" onClick={browseQr} disabled={busy}>
+                <Icon name="file" size={15} /> Browse QR image…
+              </button>
+              <span className="totp-hint">PNG or JPEG screenshot of the QR code</span>
+            </div>
+            {source && <div className="totp-source">Decoded from <span>{source}</span></div>}
+          </div>
+
+          {error && <div role="alert" className="att-err">{error}</div>}
+
+          {preview && (
+            <div className="totp-preview" role="status" aria-label="2FA preview">
+              <div className="totp-preview-row">
+                <span>Issuer</span><strong>{preview.issuer || "—"}</strong>
+              </div>
+              <div className="totp-preview-row">
+                <span>Account</span><strong>{preview.accountLabel}</strong>
+              </div>
+              <div className="totp-preview-row">
+                <span>Code</span><strong>{preview.digits} digits · {preview.period}s · {preview.algorithm}</strong>
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="modal-foot">
+          <div className="grow" />
+          <button type="button" className="btn-ghost" onClick={onClose} disabled={saving}>Cancel</button>
+          <button type="button" className="btn-primary" onClick={confirm} disabled={!preview || busy}>
+            {saving ? "Saving…" : "Add 2FA"}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }
@@ -1170,4 +1325,4 @@ function OpenDatabaseModal({ recents, activeId, onPick, onBrowse, onClose }) {
   );
 }
 
-export { Unlock, CommandPalette, EntryForm, EditFolderModal, FolderDefaults, ConfirmDelete, HelpModal, ClipboardToast, PlainToast, genPassword, ThemeMenu, THEMES, DatabaseSwitcher, DatabaseMetadataModal, OpenDatabaseModal, SettingsModal, NewDatabaseModal, UnlockProgress, Switch };
+export { Unlock, CommandPalette, EntryForm, TotpImportModal, EditFolderModal, FolderDefaults, ConfirmDelete, HelpModal, ClipboardToast, PlainToast, genPassword, ThemeMenu, THEMES, DatabaseSwitcher, DatabaseMetadataModal, OpenDatabaseModal, SettingsModal, NewDatabaseModal, UnlockProgress, Switch };

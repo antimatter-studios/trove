@@ -1073,7 +1073,7 @@ function AttachmentsSection({ databaseId, entry }) {
   );
 }
 
-function Detail({ databaseId, entry, notes, fields, password, onCopy, copiedKey, onEdit, onDelete, onToggleFav, revealed, onToggleReveal, onToggleAgentKey, onSaveAttribute, onDeleteAttribute, onHistory, appActions }) {
+function Detail({ databaseId, entry, notes, fields, password, onCopy, copiedKey, onEdit, onDelete, onToggleFav, revealed, onToggleReveal, onToggleAgentKey, onSaveAttribute, onDeleteAttribute, onHistory, onAddTotp, appActions }) {
   if (!entry) {
     return (
       <div className="pane detail">
@@ -1128,7 +1128,14 @@ function Detail({ databaseId, entry, notes, fields, password, onCopy, copiedKey,
         )}
 
         <div className="dt-section">
-          <div className="dt-sec-label">Credentials</div>
+          <div className="dt-sec-label cap-head">
+            <span>Credentials</span>
+            {onAddTotp && !entry.hasTotp && (
+              <button className="att-add" onClick={() => onAddTotp(entry)}>
+                <Icon name="plus" size={13} /> Add 2FA
+              </button>
+            )}
+          </div>
           <Field k="Username" value={entry.username} onCopy={onCopy} copiedKey={copiedKey} copyId={entry.id + ":user"} />
           <Field k="Password" value={password || ""} maskLen={entry.pwLen} secret revealed={revealed} onReveal={onToggleReveal} onCopy={onCopy} copiedKey={copiedKey} copyId={entry.id + ":pass"} />
           <div className="strength">
