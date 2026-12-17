@@ -88,7 +88,7 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
-    app.run(|app, event| handle_opened_urls(app, event));
+    app.run(handle_opened_urls);
 }
 
 /// A `.kdbx` opened from the Files app / share sheet arrives as a `RunEvent::Opened`
