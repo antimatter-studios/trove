@@ -470,6 +470,8 @@ jobs:
     if: ${{ !inputs.crate_only && (github.event_name == 'push' || inputs.dry_run) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      build: ${{ steps.meta.outputs.build }}
     container:
       # Keep in sync with .buildbox.toml's images.swift.
       image: git.antimatter-studios.com/antimatter-studios/buildbox-apple-swift:61306ff0705753cf
@@ -526,6 +528,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Version from the tag, build number from App Store Connect
+        id: meta
         env:
           RAW: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
@@ -535,6 +538,7 @@ jobs:
           build=$(python3 trove-app/scripts/ios/testflight.py --next-build-number)
           echo "APP_VERSION=${RAW#v}" >> "$GITHUB_ENV"
           echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "Trove ${RAW#v} ($build)"
 
       - name: Build Trove.app for iPhone
@@ -546,6 +550,67 @@ jobs:
         # testflight.py runs the release checks again and refuses anything but
         # this job for a pushed tag; a dry run signs and uploads nothing.
         run: python3 trove-app/scripts/ios/testflight.py "$APP" ${{ inputs.dry_run && '--build-only' || '' }}
+
+  # Applies the committed app-store-connect.yaml after TestFlight accepted the
+  # new build: waits for that build to become VALID, attaches it to iOS 1.0 and
+  # enforces the beta group/tester state. Installs the pinned, checksum- and
+  # attestation-verified asc release from app-store-connect; secrets stay in a
+  # private temp file and are never printed. Only a real tag push runs this
+  # (not a dry run), never submitting anything for review or deleting data.
+  app-store-config:
+    name: Apply App Store Connect config
+    needs: ios-testflight
+    if: ${{ !inputs.crate_only && github.event_name == 'push' && !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      ASC_VERSION: "0.4.0"
+      ASC_SHA256: "ca44f6befceaaac8762467f41b1b17b0c52e3bce00422e7e46013568d4e71a7e"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_REF }}
+
+      - name: Download and verify asc
+        run: |
+          set -euo pipefail
+          asset="asc_${ASC_VERSION}_linux_amd64.tar.gz"
+          work="$RUNNER_TEMP/asc-download"
+          mkdir -p "$work"; chmod 700 "$work"
+          gh release download "v${ASC_VERSION}" --repo antimatter-studios/app-store-connect \
+            --pattern "$asset" --dir "$work"
+          printf '%s  %s\n' "$ASC_SHA256" "$work/$asset" | sha256sum -c -
+          gh attestation verify "$work/$asset" --repo antimatter-studios/app-store-connect \
+            --signer-workflow antimatter-studios/app-store-connect/.github/workflows/release.yml
+          tar -xzf "$work/$asset" -C "$work"
+          bin="$work/asc_${ASC_VERSION}_linux_amd64/asc"
+          chmod 755 "$bin"
+          echo "ASC_BIN=$bin" >> "$GITHUB_ENV"
+
+      - name: Apply committed App Store Connect configuration
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BUILD_NUMBER: ${{ needs.ios-testflight.outputs.build }}
+        run: |
+          set -euo pipefail
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 BUILD_NUMBER; do
+            [ -n "${!name:-}" ] || { echo "::error::The value $name is missing"; exit 1; }
+          done
+          work="$RUNNER_TEMP/asc-credentials"
+          mkdir -p "$work"; chmod 700 "$work"; umask 077
+          printf '%s\n' "$ASC_KEY_P8" > "$work/AuthKey.p8"
+          chmod 600 "$work/AuthKey.p8"
+          export ASC_KEY_FILE="$work/AuthKey.p8"
+          trap 'rm -rf "$work"' EXIT
+          "$ASC_BIN" apply --config app-store-connect.yaml \
+            --wait-build "$BUILD_NUMBER" --wait-timeout 45m
 
   release:
     name: Publish GitHub Release
