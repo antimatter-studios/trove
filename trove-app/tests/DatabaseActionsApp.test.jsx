@@ -97,14 +97,33 @@ describe('database actions through the native API', () => {
     expect(databases.map((database) => database.id)).toEqual(['remote']);
   });
 
-  it('shows the open dialog after removing the final locked database', async () => {
+  it('stays on Home empty state without opening the database dialog after removing the final database', async () => {
     databases = [{ ...databases[0], locked: true }];
     const { container } = render(<App />);
     await openSwitcher(container);
     fireEvent.click(screen.getByRole('button', { name: 'Remove database /local/same.kdbx' }));
-    expect(await screen.findByRole('heading', { name: 'Open database' })).toBeInTheDocument();
-    expect(await screen.findByText(/No recent databases/)).toBeInTheDocument();
+    await waitFor(() => expect(container.querySelector('.pane.home')).toBeTruthy());
+    expect(await screen.findByText('No databases yet')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Open database' })).not.toBeInTheDocument();
+    expect(document.querySelector('.modal')).toBeNull();
+    expect(container.querySelector('.scrim')).toBeNull();
+    expect([...container.querySelectorAll('.pane.home button')].some((b) => b.textContent.trim() === 'New database')).toBe(true);
+    expect([...container.querySelectorAll('.pane.home button')].some((b) => b.textContent.trim() === 'Open database')).toBe(true);
     expect(invoke.mock.calls.some(([command]) => command === 'save_database')).toBe(false);
+  });
+
+  it('stays on Home empty state after removing the final unlocked database', async () => {
+    databases = [{ ...databases[0], locked: false }];
+    const { container } = render(<App />);
+    await openDatabaseFromHome(container);
+    await screen.findByRole('button', { name: 'Entry history' });
+    await openSwitcher(container);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove database /local/same.kdbx' }));
+    await waitFor(() => expect(container.querySelector('.pane.home')).toBeTruthy());
+    expect(await screen.findByText('No databases yet')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Open database' })).not.toBeInTheDocument();
+    expect(document.querySelector('.modal')).toBeNull();
+    expect(container.querySelector('.unlock-card')).toBeNull();
   });
 
   it('keeps a database registered and visible when removal fails', async () => {

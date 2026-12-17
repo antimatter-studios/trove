@@ -645,7 +645,9 @@ function App() {
       }
     }
     if (!remaining.length) {
-      setSwitcher(false); setCenterView("home"); setMobilePane("home"); setOpenDatabase(true);
+      // Removing the last database leaves Home's empty state in view. Do not
+      // force the database picker open: Home is always the landing overview.
+      setSwitcher(false); setCenterView("home"); setMobilePane("home"); setOpenDatabase(false);
     }
     flashPlain("Removed from Trove; file kept: " + (removed?.path || removed?.file || id));
   };
