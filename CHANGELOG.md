@@ -4,6 +4,13 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.1 — 2026-12-17
+
+**Home stays on Home after removing the last database; otherwise unchanged
+from v0.32.0.** Removing the final database from Home no longer opens the
+Open database modal automatically, keeping the Home empty state until you choose
+to open or create a database.
+
 ## v0.32.0 — 2026-12-17
 
 **iOS UI polish.** The iPhone Home page is simplified to the Two-Factor
