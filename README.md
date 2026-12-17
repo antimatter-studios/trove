@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.31.0
+Trove opens on a Home page listing your databases and their lock state, with quick actions and a Two-Factor Authentication view that lists TOTP codes grouped by database, with live codes, countdowns and sensitive copy. The desktop keeps its three-pane layout, while the iPhone app gains a persistent header with Home, 2FA, Databases, Open database and Settings actions.
+
 ### v0.30.0
 On the iPhone app, the unlocked screen shows one pane at a time with a compact navigation bar and back control, and a `.kdbx` opened from Files or the share sheet is copied in, registered and selected, including on cold launch. Typing a password while recents load no longer clears it. Desktop keeps its three-pane layout.
 
@@ -453,6 +456,3 @@ Capability settings documents: `EnvAgent.settings`, `Materialize.settings` and `
 
 ### v0.25.0
 `trove sync <OTHER>` syncs the database two ways with another copy of it, and saving no longer refuses when another writer changed the file: their changes are merged in. Attachment fixes: removing one no longer mixes up the others, and edits, deletes and `trove merge` handle them correctly. One ssh-keygen ECDSA key in 256 that failed to load now loads. The 1.0 stability promise is written down, `--json` shapes are pinned, `trove-core`'s API is settled for semver, and macOS release artifacts are notarized.
-
-### v0.24.0
-Drag and drop in the desktop sidebar: reorder folders or move them into another, and drag entries from the list onto a folder. Dragging moves, Option (Ctrl on Windows/Linux) copies, and the carried card turns green or red for whether the drop is taken. Text is selectable only where it is worth copying, and right click no longer opens the webview's page menu. Edits made in trove now keep the replaced value as entry history, as KeePassXC does.

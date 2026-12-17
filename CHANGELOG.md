@@ -4,6 +4,22 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.31.0 — 2026-12-17
+
+**Home page, 2FA codes list and mobile header.** Launch now lands on Home
+instead of auto-opening and unlocking the last database; biometric unlock is
+still offered explicitly when opening or unlocking a database. Home lists the
+registered databases with their lock state and Open/Unlock actions, offers
+Open/New database and Settings quick actions, and links to a Two-Factor
+Authentication card; a fresh start no longer forces the Open-database modal.
+The Two-Factor Authentication view groups TOTP entries by database with live
+codes and countdowns, shows title, account and issuer, copies codes with the
+12-second clear, and opens the entry on click; locked databases prompt to
+unlock. The desktop keeps its three-pane layout with Home and 2FA navigation in
+the sidebar. On mobile, a persistent header shows the Trove icon and title with
+Home, Two-Factor Authentication, Databases, Open database and Settings actions
+across the app, and light/dark controls move into Settings.
+
 ## v0.30.0 — 2026-12-17
 
 **Phone layout and opening databases from Files.** On phone widths (and
