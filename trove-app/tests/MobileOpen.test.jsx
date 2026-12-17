@@ -178,8 +178,8 @@ describe('phone layout', () => {
     expect(header).toBeTruthy();
     const icon = header.querySelector('.mobile-brand img');
     expect(icon).toBeTruthy();
-    expect(icon.getAttribute('width')).toBe('28');
-    expect(icon.getAttribute('height')).toBe('28');
+    expect(icon.getAttribute('width')).toBe('38');
+    expect(icon.getAttribute('height')).toBe('38');
     expect(header.querySelector('.mobile-brand-name').textContent).toBe('Trove');
     expect(header.textContent).toContain('Trove');
     expect(header.querySelector('[aria-label="Home"]')).toBeTruthy();

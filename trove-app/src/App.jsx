@@ -1085,11 +1085,13 @@ function App() {
             <>
               <Home
                 databases={databases}
-                version={buildLabel}
                 mobile={isMobile}
                 onOpenDatabase={(db) => openDatabaseFromHome(db)}
                 onUnlockDatabase={(db) => openDatabaseFromHome(db)}
                 onOpenTotp={openTotpList}
+                onOpenEntry={openTotpEntry}
+                onCopy={copy}
+                copiedKey={copiedKey}
                 onOpenDatabasePicker={openDatabasePicker}
                 onNewDatabase={newDatabaseFromHome}
               />
