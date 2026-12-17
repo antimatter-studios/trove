@@ -136,13 +136,16 @@ describe('phone layout', () => {
     await waitFor(() => expect(container.querySelector('.pane.home')).toBeTruthy());
     expect(body.classList.contains('mobile')).toBe(true);
     expect(body.dataset.pane).toBe('home');
-    expect(container.querySelector('.mobile-bar')).toBeTruthy();
+    // Home has no redundant bar title/heading; the persistent header is enough.
+    expect(container.querySelector('.mobile-bar')).toBeFalsy();
+    expect(container.querySelector('.pane.home h2')).toBeFalsy();
     expect(container.querySelector('.mobile-header')).toBeTruthy();
     expect(container.querySelector('.mobile-header').textContent).toContain('Trove');
 
     // Home -> open the database -> its entry list.
     await openFromHome(container);
     await waitFor(() => expect(body.dataset.pane).toBe('list'));
+    await waitFor(() => expect(container.querySelector('.mobile-bar')).toBeTruthy());
     await waitFor(() => expect(container.querySelectorAll('.list .erow')).toHaveLength(1));
 
     // List -> folders, then pick a folder and return to its list.
@@ -173,7 +176,11 @@ describe('phone layout', () => {
     await waitFor(() => expect(container.querySelector('.pane.home')).toBeTruthy());
     const header = container.querySelector('.mobile-header');
     expect(header).toBeTruthy();
-    expect(header.querySelector('img')).toBeTruthy();
+    const icon = header.querySelector('.mobile-brand img');
+    expect(icon).toBeTruthy();
+    expect(icon.getAttribute('width')).toBe('28');
+    expect(icon.getAttribute('height')).toBe('28');
+    expect(header.querySelector('.mobile-brand-name').textContent).toBe('Trove');
     expect(header.textContent).toContain('Trove');
     expect(header.querySelector('[aria-label="Home"]')).toBeTruthy();
     expect(header.querySelector('[aria-label="Two-Factor Authentication"]')).toBeTruthy();
@@ -186,6 +193,9 @@ describe('phone layout', () => {
     fireEvent.click(header.querySelector('[aria-label="Two-Factor Authentication"]'));
     await waitFor(() => expect(container.querySelector('.pane.totp')).toBeTruthy());
     expect(container.querySelector('.mobile-header')).toBeTruthy();
+    expect(container.querySelector('.mobile-title').textContent).toBe('Two-Factor Authentication');
+    // The page title is in the mobile bar; the page body does not repeat it.
+    expect(container.querySelector('.totp-head h2')).toBeFalsy();
     await waitFor(() => expect(container.querySelector('.totp-code')?.textContent).toContain('012 345'));
 
     // Header Home returns to Home, then database list/detail views keep the header too.

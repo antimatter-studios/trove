@@ -1020,12 +1020,11 @@ function App() {
           />
         )}
 
-        {/* Phone: one pane at a time with a compact navigation bar. */}
-        {isMobile && (
+        {/* Phone: one pane at a time with a compact navigation bar. Home has
+            no bar: the persistent header and the page's own top action are enough. */}
+        {isMobile && !(centerView === "home" && !syncOpen) && (
           <div className="mobile-bar">
-            {centerView === "home" && !syncOpen ? (
-              <span className="mobile-title">Home</span>
-            ) : centerView === "totp" && !syncOpen ? (
+            {centerView === "totp" && !syncOpen ? (
               <>
                 <button className="mobile-back" onClick={goHome} aria-label="Back to home"><Icon name="chevron" size={16} className="back-chev" /> Home</button>
                 <span className="mobile-title">Two-Factor Authentication</span>
@@ -1083,12 +1082,13 @@ function App() {
             <>
               <Home
                 databases={databases}
+                version={buildLabel}
+                mobile={isMobile}
                 onOpenDatabase={(db) => openDatabaseFromHome(db)}
                 onUnlockDatabase={(db) => openDatabaseFromHome(db)}
                 onOpenTotp={openTotpList}
                 onOpenDatabasePicker={openDatabasePicker}
                 onNewDatabase={newDatabaseFromHome}
-                onSettings={openSettings}
               />
               <ResizeHandle
                 label="Resize detail"
@@ -1101,6 +1101,7 @@ function App() {
             <>
               <TwoFactorList
                 databases={databases}
+                mobile={isMobile}
                 onOpenEntry={openTotpEntry}
                 onUnlockDatabase={(db) => openDatabaseFromHome(db)}
                 onCopy={copy}
@@ -1117,7 +1118,7 @@ function App() {
           ) : centerView === "unlock" || database.locked ? (
             <>
               <div className="pane unlock-pane">
-                <Unlock key={database.id} database={database} onUnlock={unlock} onReady={unlockReady} onChange={() => setSwitcher(true)} onTouchId={touchIdUnlock} onRemember={touchIdRemember} autoUnlock={autoUnlockId === database.id} onAutoUnlock={clearAutoUnlock} />
+                <Unlock key={database.id} database={database} hideTitle={isMobile} onUnlock={unlock} onReady={unlockReady} onChange={() => setSwitcher(true)} onTouchId={touchIdUnlock} onRemember={touchIdRemember} autoUnlock={autoUnlockId === database.id} onAutoUnlock={clearAutoUnlock} />
               </div>
               <ResizeHandle
                 label="Resize detail"

@@ -3,26 +3,28 @@ import { Icon, TYPE_ICON } from './icons.jsx';
 import { useTotp, formatTotpCode } from './totp.js';
 // Trove — Home landing view and the Two-Factor Authentication codes list.
 
-function Home({ databases, onOpenDatabase, onUnlockDatabase, onOpenTotp, onOpenDatabasePicker, onNewDatabase, onSettings }) {
+function Home({ databases, version, onOpenDatabase, onUnlockDatabase, onOpenTotp, onOpenDatabasePicker, onNewDatabase }) {
   return (
     <div className="pane home" role="region" aria-label="Home">
       <div className="home-scroll">
-        <div className="home-hero">
-          <div className="home-badge"><Icon name="home" size={26} /></div>
-          <div>
-            <h2>Home</h2>
-            <p>Your databases, one-time codes and the tools you need — in one place.</p>
-          </div>
+        <div className="home-topline">
+          <button className="home-card totp-card" onClick={onOpenTotp}>
+            <span className="home-card-icon"><Icon name="shield" size={22} /></span>
+            <span className="home-card-copy">
+              <span className="home-card-title">Two-Factor Authentication</span>
+              <span className="home-card-sub">View live one-time codes</span>
+            </span>
+            <Icon name="chevron" size={16} className="home-card-chev" />
+          </button>
+          {version && <span className="home-version" title={`Trove ${version}`}>{version}</span>}
         </div>
 
         <div className="home-section-head">
           <div>
             <div className="home-sec-label">Databases</div>
-            <div className="home-sec-sub">{databases.length ? `${databases.length} registered` : "Nothing registered yet"}</div>
-          </div>
-          <div className="home-head-actions">
-            <button className="home-link" onClick={onOpenDatabasePicker}>Open database…</button>
-            <button className="home-link" onClick={onNewDatabase}>New database…</button>
+            {databases.length > 0 && (
+              <div className="home-sec-sub">{databases.length} registered</div>
+            )}
           </div>
         </div>
 
@@ -30,11 +32,7 @@ function Home({ databases, onOpenDatabase, onUnlockDatabase, onOpenTotp, onOpenD
           <div className="home-empty">
             <div className="eglyph"><Icon name="db" size={26} /></div>
             <h3>No databases yet</h3>
-            <p>Open an existing KeePass <span className="mono">.kdbx</span> file, or create a new one to get started.</p>
-            <div className="home-empty-actions">
-              <button className="btn-primary" onClick={onOpenDatabasePicker}><Icon name="file" size={15} /> Open database…</button>
-              <button className="btn-secondary" onClick={onNewDatabase}><Icon name="plus" size={15} /> New database…</button>
-            </div>
+            <p>Open an existing KeePass <span className="mono">.kdbx</span> file, or create a new one.</p>
           </div>
         ) : (
           <div className="home-databases">
@@ -65,36 +63,12 @@ function Home({ databases, onOpenDatabase, onUnlockDatabase, onOpenTotp, onOpenD
           </div>
         )}
 
-        <div className="home-sec-label home-quick-label">Quick actions</div>
-        <div className="home-actions">
-          <button className="home-card totp-card" onClick={onOpenTotp}>
-            <span className="home-card-icon"><Icon name="shield" size={22} /></span>
-            <span className="home-card-copy">
-              <span className="home-card-title">Two-Factor Authentication</span>
-              <span className="home-card-sub">View live one-time codes and countdowns from your unlocked databases.</span>
-            </span>
-            <Icon name="chevron" size={16} className="home-card-chev" />
+        <div className="home-bottom-actions">
+          <button className="btn-ghost home-new" onClick={onNewDatabase}>
+            <Icon name="plus" size={15} /> New database
           </button>
-          <button className="home-card" onClick={onOpenDatabasePicker}>
-            <span className="home-card-icon"><Icon name="file" size={20} /></span>
-            <span className="home-card-copy">
-              <span className="home-card-title">Open database</span>
-              <span className="home-card-sub">Browse a .kdbx file or pick a registered database.</span>
-            </span>
-          </button>
-          <button className="home-card" onClick={onNewDatabase}>
-            <span className="home-card-icon"><Icon name="plus" size={20} /></span>
-            <span className="home-card-copy">
-              <span className="home-card-title">New database</span>
-              <span className="home-card-sub">Create a fresh encrypted vault.</span>
-            </span>
-          </button>
-          <button className="home-card" onClick={onSettings}>
-            <span className="home-card-icon"><Icon name="gear" size={20} /></span>
-            <span className="home-card-copy">
-              <span className="home-card-title">Settings</span>
-              <span className="home-card-sub">Appearance, app lock and SSH agent options.</span>
-            </span>
+          <button className="btn-primary home-open" onClick={onOpenDatabasePicker}>
+            <Icon name="file" size={15} /> Open database
           </button>
         </div>
       </div>
@@ -157,7 +131,7 @@ function TotpCodeRow({ databaseId, databaseName, entry, onOpen, onCopy, copiedKe
   );
 }
 
-function TwoFactorList({ databases, onOpenEntry, onUnlockDatabase, onCopy, copiedKey, onOpenDatabase }) {
+function TwoFactorList({ databases, onOpenEntry, onUnlockDatabase, onCopy, copiedKey, onOpenDatabase, mobile }) {
   const unlocked = databases.filter((db) => !db.locked);
   const locked = databases.filter((db) => db.locked);
   const groupsWithCodes = unlocked
@@ -169,10 +143,10 @@ function TwoFactorList({ databases, onOpenEntry, onUnlockDatabase, onCopy, copie
   return (
     <div className="pane totp" role="region" aria-label="Two-Factor Authentication">
       <div className="totp-scroll">
-        <div className="totp-head">
+        <div className={"totp-head" + (mobile ? " mobile-compact" : "")}>
           <div className="home-badge"><Icon name="shield" size={24} /></div>
           <div>
-            <h2>Two-Factor Authentication</h2>
+            {!mobile && <h2>Two-Factor Authentication</h2>}
             <p>Live one-time codes from your unlocked databases. Codes refresh automatically.</p>
           </div>
         </div>
@@ -247,7 +221,7 @@ function MobileHeader({ onHome, onTotp, onOpenDatabase, onSettings, onSwitcher, 
   return (
     <header className="mobile-header">
       <div className="mobile-brand">
-        <img src="/favicon.svg" alt="" width="20" height="20" />
+        <img src="/favicon.svg" alt="" width="28" height="28" />
         <span className="mobile-brand-name">Trove</span>
       </div>
       <div className="mobile-header-actions">

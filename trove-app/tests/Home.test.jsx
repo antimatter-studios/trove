@@ -2,6 +2,8 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(() => Promise.resolve()) }));
@@ -65,6 +67,18 @@ const DETAIL = { notes: '', fields: [], password: 'secret' };
 const UNLOCKED = { id: 'v1', name: 'Work', file: 'work.kdbx', path: '/db/work.kdbx', locked: false };
 const LOCKED = { id: 'v2', name: 'Personal', file: 'personal.kdbx', path: '/db/personal.kdbx', locked: true };
 
+const originalMatchMedia = window.matchMedia;
+function setMobile(mobile) {
+  window.matchMedia = vi.fn((query) => ({
+    matches: mobile && query.includes('max-width: 900px'),
+    media: query,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+  }));
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   api.buildInfo.mockResolvedValue({ version: '0.30.0', buildNumber: '1', mode: '', commit: '' });
@@ -77,7 +91,7 @@ beforeEach(() => {
   api.getEntryDetail.mockResolvedValue(DETAIL);
   api.getField.mockResolvedValue('secret');
 });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); window.matchMedia = originalMatchMedia; });
 
 describe('Home landing view', () => {
   it('shows registered databases with lock state, quick actions and a prominent 2FA entry point', async () => {
@@ -123,6 +137,90 @@ describe('Home landing view', () => {
     fireEvent.click(card.querySelector('.home-db-action'));
     await waitFor(() => expect(container.querySelector('.unlock-card .ul-field input')).toBeTruthy());
     expect(container.querySelector('.win-database-name')).toHaveTextContent('personal.kdbx');
+  });
+});
+
+describe('Home version and mobile polish', () => {
+  it('shows the build version top right in the existing buildLabel format', async () => {
+    api.buildInfo.mockResolvedValue({ version: '0.31.0', buildNumber: '5', mode: '', commit: '' });
+    api.listDatabases.mockResolvedValue([UNLOCKED]);
+    const { container } = render(<App />);
+    await waitFor(() => expect(container.querySelector('.home-version')).toHaveTextContent('0.31.0 (5)'));
+    expect(container.querySelector('.home-topline .home-version')).toBeTruthy();
+  });
+
+  it('simplifies Home on mobile: no generic title, Settings or Quick actions, with 2FA first and one set of database controls', async () => {
+    setMobile(true);
+    api.listDatabases.mockResolvedValue([UNLOCKED, LOCKED]);
+    const { container } = render(<App />);
+    await waitFor(() => expect(container.querySelectorAll('.home-db-card')).toHaveLength(2));
+    const home = container.querySelector('.pane.home');
+    expect(home).toBeTruthy();
+    // Persistent header carries the brand and Settings; Home has no bar or heading.
+    const header = container.querySelector('.mobile-header');
+    expect(header).toBeTruthy();
+    const img = header.querySelector('.mobile-brand img');
+    expect(img.getAttribute('width')).toBe('28');
+    expect(img.getAttribute('height')).toBe('28');
+    expect(header.querySelector('.mobile-brand-name').textContent).toBe('Trove');
+    expect(header.querySelector('[aria-label="Settings"]')).toBeTruthy();
+    expect(container.querySelector('.mobile-bar')).toBeFalsy();
+    expect(home.querySelector('h2')).toBeFalsy();
+    expect(home.textContent).not.toContain('Quick actions');
+    expect(home.textContent).not.toContain('Settings');
+    expect(home.querySelector('.home-link')).toBeFalsy();
+    expect(home.querySelector('.home-hero')).toBeFalsy();
+
+    // 2FA quick action is at the top, version at top right.
+    const scroll = home.querySelector('.home-scroll');
+    expect(scroll.firstElementChild.classList.contains('home-topline')).toBe(true);
+    expect(scroll.querySelector('.home-topline .totp-card')).toHaveTextContent('Two-Factor Authentication');
+    expect(scroll.querySelector('.home-version')).toHaveTextContent('0.30.0 (1)');
+
+    // Databases section and only one New / Open database control each.
+    expect(home.querySelectorAll('.home-db-card')).toHaveLength(2);
+    const buttons = [...home.querySelectorAll('button')];
+    expect(buttons.filter((b) => b.textContent.trim() === 'New database')).toHaveLength(1);
+    expect(buttons.filter((b) => b.textContent.trim() === 'Open database')).toHaveLength(1);
+    expect(home.querySelector('.home-empty-actions')).toBeFalsy();
+
+    // The 2FA action opens the page; its title is in the mobile bar, not repeated.
+    fireEvent.click(home.querySelector('.totp-card'));
+    await waitFor(() => expect(container.querySelector('.pane.totp')).toBeTruthy());
+    expect(container.querySelector('.mobile-title').textContent).toBe('Two-Factor Authentication');
+    expect(container.querySelector('.totp-head h2')).toBeFalsy();
+
+    // Returning Home still has no redundant title bar.
+    fireEvent.click(container.querySelector('.mobile-header [aria-label="Home"]'));
+    await waitFor(() => expect(container.querySelector('.pane.home')).toBeTruthy());
+    expect(container.querySelector('.mobile-bar')).toBeFalsy();
+  });
+
+  it('keeps one empty-state with a single New / Open database pair', async () => {
+    setMobile(true);
+    api.listDatabases.mockResolvedValue([]);
+    const { container } = render(<App />);
+    await waitFor(() => expect(container.querySelector('.home-empty')).toBeTruthy());
+    const home = container.querySelector('.pane.home');
+    expect(home).not.toHaveTextContent('Settings');
+    const buttons = [...home.querySelectorAll('button')];
+    expect(buttons.filter((b) => b.textContent.trim() === 'New database')).toHaveLength(1);
+    expect(buttons.filter((b) => b.textContent.trim() === 'Open database')).toHaveLength(1);
+    expect(home.querySelector('.home-hero')).toBeFalsy();
+    expect(home.querySelector('.mobile-bar')).toBeFalsy();
+  });
+
+  it('has viewport, overflow and header sizing rules that prevent horizontal scroll and balance the brand', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
+    const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
+    expect(html).toContain('viewport-fit=cover');
+    expect(css).toMatch(/html, body \{[^}]*overflow-x: hidden/);
+    expect(css).toMatch(/#root \{[^}]*overflow-x: hidden/);
+    expect(css).toMatch(/\.mobile-brand img \{[^}]*width: 28px; height: 28px/);
+    expect(css).toMatch(/\.mobile-brand-name \{[^}]*font-size: 24px/);
+    expect(css).toMatch(/\.body\.mobile \.popover,[^}]*max-width: calc\(100vw - 20px\)/);
+    expect(css).toMatch(/\.body\.mobile \.list-head \.lh-title,[^}]*display: none/);
+    expect(css).toMatch(/\.body\.mobile \.sync-body \{[^}]*flex-direction: column/);
   });
 });
 
