@@ -4,6 +4,19 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.2 — 2026-12-17
+
+**The iPhone Home page shows live two-factor codes and its layout is fixed.**
+The Two-Factor Authentication button on Home becomes a section that previews
+the first three one-time codes, in the order the 2FA screen lists them, as
+live rows with countdown, copy and tap-to-open, and a View all button for the
+full list. With no codes, the section says why: no database yet, every
+database locked, or no entry with 2FA. The New database and Open database
+buttons lay out icon and label on one centred row at touch height, instead of
+stacking the icon above the label. The build version moves under "Trove" in
+the phone header, where it no longer squeezes the 2FA content, and the header
+icon matches the height of the brand text. (#528)
+
 ## v0.32.1 — 2026-12-17
 
 **Home stays on Home after removing the last database; otherwise unchanged
