@@ -147,6 +147,7 @@ clang++ -target "$clang_target" -isysroot "$sdk" -resource-dir "$clang_dir" -fob
   "$clang_dir/lib/darwin/$clang_rt" -o "$bundle/Trove"
 
 step "Icon and Info.plist"
+python3 "$app_dir/scripts/ios/check_icons.py"
 accord --compile "$bundle" --platform "$sdk_name" --minimum-deployment-target "$min_ios" \
   --app-icon AppIcon --target-device iphone --target-device ipad \
   --output-partial-info-plist "$out/partial.plist" "$gen/Assets.xcassets" >/dev/null
