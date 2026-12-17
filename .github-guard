@@ -8,3 +8,8 @@
 	required = CI
 	required = Desktop CI
 	required = iOS CI
+
+# Let PRs ask for auto-merge; the auto-merge workflow asks on each ready
+# same-repository PR once the required checks above pass.
+[merge]
+	auto = true
