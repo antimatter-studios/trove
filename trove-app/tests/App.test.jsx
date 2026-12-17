@@ -148,8 +148,8 @@ describe('app chrome + theme', () => {
       { id: 'v3', name: 'Archive', file: 'archive.kdbx', path: '/Users/chris/archive.kdbx', locked: true },
     ]);
     const { container: c } = render(<App />);
-    await waitFor(() => expect(c.querySelector('.vc-change')).toBeTruthy());
-    fireEvent.click(c.querySelector('.vc-change'));
+    await waitFor(() => expect(c.querySelector('.sb-database')).toBeTruthy());
+    fireEvent.click(c.querySelector('.sb-database'));
     await waitFor(() => expect(c.querySelectorAll('.vsw .database-option .vrf')).toHaveLength(3));
     const paths = c.querySelectorAll('.vsw .database-option .vrf');
     expect([...paths].map((path) => path.textContent)).toEqual([
@@ -208,7 +208,8 @@ describe('app chrome + theme', () => {
     api.getTotp.mockResolvedValue({ code: '012345', period: 30, validForSecs: 30 });
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
     try {
-      const { findByRole, getByText, queryByText } = render(<App />);
+      const { container: c, findByRole, getByText, queryByText } = render(<App />);
+      await openDatabaseFromHome(c);
       const copy = await findByRole('button', { name: 'Copy one-time code' });
       await waitFor(() => expect(copy).toBeEnabled());
       vi.useFakeTimers();
@@ -241,10 +242,23 @@ describe('app chrome + theme', () => {
     expect(api.saveEntry).not.toHaveBeenCalled();
   });
 
-  it('a fresh boot with no registered databases opens the Open-database modal', async () => {
+  it('a fresh boot with no registered databases lands on Home instead of forcing a dialog', async () => {
     const { container: c } = render(<App />);
-    await waitFor(() => expect(c.querySelector('.modal') || document.querySelector('.modal')).toBeTruthy());
+    await waitFor(() => expect(c.querySelector('.pane.home')).toBeTruthy());
+    expect(document.querySelector('.modal')).toBeNull();
+    expect(c.textContent).toContain('No databases yet');
     expect(api.listDatabases).toHaveBeenCalled();
+  });
+
+  it('lands on Home at launch with registered databases and no auto-open', async () => {
+    api.listDatabases.mockResolvedValue([LOCKED_DATABASE]);
+    api.biometricStatus.mockResolvedValue({ available: true, enrolled: true });
+    const { container: c } = render(<App />);
+    await waitFor(() => expect(c.querySelector('.pane.home')).toBeTruthy());
+    await waitFor(() => expect(c.querySelector('.home-db-card .home-db-name')?.textContent).toBe('Personal'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); });
+    expect(api.biometricUnlock).not.toHaveBeenCalled();
+    expect(c.querySelector('.unlock-card')).toBeNull();
   });
 });
 
@@ -256,11 +270,22 @@ describe('app chrome + theme', () => {
 // still catches a genuine hang.
 const UNLOCK_WAIT = { timeout: 10000 };
 
-// The unlock card for the database under test. Before `listDatabases` resolves the
-// card shows the "No database" placeholder, and the real database arriving resets the
-// field — so typing into the placeholder loses the password and the submit is
-// dropped. Wait for the database itself, not just for an input.
+async function openDatabaseFromHome(c, databaseName) {
+  const card = await waitFor(() => {
+    const cards = [...c.querySelectorAll('.home-db-card')];
+    const el = databaseName
+      ? cards.find((item) => item.querySelector('.home-db-name')?.textContent === databaseName)
+      : cards[0];
+    if (!el) throw new Error('no home database card yet');
+    return el;
+  }, UNLOCK_WAIT);
+  fireEvent.click(card.querySelector('.home-db-action'));
+}
+
+// The unlock card for the database under test. It is reached explicitly from
+// the Home card, so wait for the database itself and its unlock input.
 async function unlockInput(c) {
+  await openDatabaseFromHome(c, LOCKED_DATABASE.name);
   return waitFor(() => {
     const el = c.querySelector('.unlock-card .ul-field input');
     if (!el || c.querySelector('.unlock-card .vc-name')?.textContent !== LOCKED_DATABASE.name) throw new Error('no unlock input for the database yet');
@@ -288,7 +313,7 @@ describe('real unlock flow', () => {
     await waitFor(() => expect(c.querySelectorAll('.ustep.done')).toHaveLength(2), UNLOCK_WAIT);
     expect(c.querySelector('.ustep.done .udetail')?.textContent).toBe('2 entries');
 
-    await waitFor(() => expect(c.querySelector('.body .pane.sidebar')).toBeTruthy(), UNLOCK_WAIT);
+    await waitFor(() => expect(c.querySelector('.body .pane.list')).toBeTruthy(), UNLOCK_WAIT);
   });
 
   it('opens the first entry folder after unlock instead of listing every entry together', async () => {
@@ -299,7 +324,7 @@ describe('real unlock flow', () => {
     fireEvent.change(input, { target: { value: 'correct horse' } });
     fireEvent.submit(c.querySelector('.unlock-card'));
 
-    await waitFor(() => expect(c.querySelector('.body .pane.sidebar')).toBeTruthy(), UNLOCK_WAIT);
+    await waitFor(() => expect(c.querySelector('.body .pane.list')).toBeTruthy(), UNLOCK_WAIT);
     expect(api.unlockDatabase).toHaveBeenCalledWith('v1', 'correct horse');
     expect(c.querySelector('.body .pane.list')).toBeTruthy();
     expect(c.querySelector('.body .pane.detail')).toBeTruthy();
@@ -312,6 +337,7 @@ describe('real unlock flow', () => {
     // Neither: no button. A machine without a reader must not advertise one.
     api.biometricStatus.mockResolvedValue({ available: false, enrolled: false });
     const { container: a, unmount } = render(<App />);
+    await openDatabaseFromHome(a, 'Personal');
     await waitFor(() => expect(a.querySelector('.unlock-card')).toBeTruthy());
     expect(a.querySelector('.ul-touchid')).toBeFalsy();
     unmount();
@@ -320,6 +346,7 @@ describe('real unlock flow', () => {
     // and then admitting there is no password would read as a bug.
     api.biometricStatus.mockResolvedValue({ available: true, enrolled: false });
     const { container: b, unmount: unmountB } = render(<App />);
+    await openDatabaseFromHome(b, 'Personal');
     await waitFor(() => expect(b.querySelector('.unlock-card')).toBeTruthy());
     expect(b.querySelector('.ul-touchid')).toBeFalsy();
     unmountB();
@@ -327,6 +354,7 @@ describe('real unlock flow', () => {
     // Both: the button appears.
     api.biometricStatus.mockResolvedValue({ available: true, enrolled: true });
     const { container: c } = render(<App />);
+    await openDatabaseFromHome(c, 'Personal');
     await waitFor(() => expect(c.querySelector('.ul-touchid')).toBeTruthy());
   });
 
@@ -337,6 +365,7 @@ describe('real unlock flow', () => {
     api.biometricUnlock.mockResolvedValue(null);
 
     const { container: c } = render(<App />);
+    await openDatabaseFromHome(c, 'Personal');
     const button = await waitFor(() => {
       const el = c.querySelector('.ul-touchid');
       if (!el) throw new Error('no touch id button yet');
@@ -348,54 +377,63 @@ describe('real unlock flow', () => {
     // Still locked, still asking for a password, and nothing red.
     await waitFor(() => expect(c.querySelector('.unlock-card .ul-field input')).toBeTruthy());
     expect(c.querySelector('.ul-err').textContent.trim()).toBe('');
-    expect(c.querySelector('.body .pane.sidebar')).toBeFalsy();
+    expect(c.querySelector('.body .pane.list')).toBeFalsy();
   });
 
-  it('remembers and reopens the last active database on launch', async () => {
+  it('remembers the last active database on Home without auto-opening it', async () => {
     api.listDatabases.mockResolvedValue([LOCKED_DATABASE, SECOND_LOCKED_DATABASE]);
     localStorage.setItem('trove.lastDatabaseId', 'v2');
     const { container: c } = render(<App />);
-    await waitFor(() => expect(c.querySelector('.unlock-card .vc-name')?.textContent).toBe('Work'), UNLOCK_WAIT);
+    await waitFor(() => expect(c.querySelector('.pane.home')).toBeTruthy());
+    await waitFor(() => expect(c.querySelector('.home-db-card[data-database-id="v2"]')).toBeTruthy());
+    expect(c.querySelector('.unlock-card')).toBeNull();
     expect(localStorage.getItem('trove.lastDatabaseId')).toBe('v2');
   });
 
   it('persists the active database after switching to another one', async () => {
     api.listDatabases.mockResolvedValue([LOCKED_DATABASE, SECOND_LOCKED_DATABASE]);
     const { container: c } = render(<App />);
-    await waitFor(() => expect(c.querySelector('.unlock-card .vc-name')?.textContent).toBe('Personal'), UNLOCK_WAIT);
+    await waitFor(() => expect(c.querySelector('.home-db-card[data-database-id="v2"]')).toBeTruthy());
     fireEvent.keyDown(window, { key: '2', ctrlKey: true });
     await waitFor(() => expect(c.querySelector('.unlock-card .vc-name')?.textContent).toBe('Work'), UNLOCK_WAIT);
     expect(localStorage.getItem('trove.lastDatabaseId')).toBe('v2');
   });
 
-  it('automatically prompts for biometric unlock on launch when the last database is enrolled', async () => {
+  it('does not auto-open a database on launch; explicit open prompts for biometric unlock', async () => {
     api.listDatabases.mockResolvedValue([LOCKED_DATABASE]);
     api.biometricStatus.mockResolvedValue({ available: true, enrolled: true });
     api.biometricUnlock.mockResolvedValue(ENTRIES);
     const { container: c } = render(<App />);
+    await waitFor(() => expect(c.querySelector('.pane.home')).toBeTruthy(), UNLOCK_WAIT);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(api.biometricUnlock).not.toHaveBeenCalled();
+    await openDatabaseFromHome(c, 'Personal');
     await waitFor(() => expect(api.biometricUnlock).toHaveBeenCalledWith('v1'), UNLOCK_WAIT);
-    await waitFor(() => expect(c.querySelector('.body .pane.sidebar')).toBeTruthy(), UNLOCK_WAIT);
+    await waitFor(() => expect(c.querySelector('.list .erow')).toBeTruthy(), UNLOCK_WAIT);
     expect(api.biometricUnlock).toHaveBeenCalledTimes(1);
-    expect(c.querySelector('.list .erow')).toBeTruthy();
   });
 
-  it('auto-prompts the remembered database among several, not the first one', async () => {
+  it('explicitly unlocks the remembered database among several, not the first one', async () => {
     api.listDatabases.mockResolvedValue([LOCKED_DATABASE, SECOND_LOCKED_DATABASE]);
     localStorage.setItem('trove.lastDatabaseId', 'v2');
     api.biometricStatus.mockResolvedValue({ available: true, enrolled: true });
     api.biometricUnlock.mockResolvedValue(null);
     const { container: c } = render(<App />);
+    await waitFor(() => expect(c.querySelector('.home-db-card[data-database-id="v2"]')).toBeTruthy());
+    expect(api.biometricUnlock).not.toHaveBeenCalled();
+    await openDatabaseFromHome(c, 'Work');
     await waitFor(() => expect(api.biometricStatus).toHaveBeenCalledWith('v2'), UNLOCK_WAIT);
     await waitFor(() => expect(api.biometricUnlock).toHaveBeenCalledWith('v2'), UNLOCK_WAIT);
     expect(api.biometricStatus).not.toHaveBeenCalledWith('v1');
     await waitFor(() => expect(c.querySelector('.unlock-card .ul-field input')).toBeTruthy());
   });
 
-  it('a cancelled automatic prompt stays on the password screen and prompts only once', async () => {
+  it('a cancelled explicit biometric prompt stays on the password screen and prompts only once', async () => {
     api.listDatabases.mockResolvedValue([LOCKED_DATABASE]);
     api.biometricStatus.mockResolvedValue({ available: true, enrolled: true });
     api.biometricUnlock.mockResolvedValue(null);
     const { container: c } = render(<App />);
+    await openDatabaseFromHome(c, 'Personal');
     await waitFor(() => expect(api.biometricUnlock).toHaveBeenCalledWith('v1'), UNLOCK_WAIT);
     await waitFor(() => expect(c.querySelector('.unlock-card .ul-field input')).toBeTruthy());
     expect(c.querySelector('.ul-err').textContent.trim()).toBe('');
@@ -403,10 +441,11 @@ describe('real unlock flow', () => {
     expect(api.biometricUnlock).toHaveBeenCalledTimes(1);
   });
 
-  it('does not auto-prompt without a stored password', async () => {
+  it('does not prompt without a stored password when opening a database', async () => {
     api.listDatabases.mockResolvedValue([LOCKED_DATABASE]);
     api.biometricStatus.mockResolvedValue({ available: true, enrolled: false });
     const { container: c } = render(<App />);
+    await openDatabaseFromHome(c, 'Personal');
     await waitFor(() => expect(c.querySelector('.unlock-card .ul-field input')).toBeTruthy());
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
     expect(api.biometricUnlock).not.toHaveBeenCalled();
@@ -416,9 +455,11 @@ describe('real unlock flow', () => {
     api.listDatabases.mockResolvedValue([LOCKED_DATABASE, SECOND_LOCKED_DATABASE]);
     api.biometricStatus.mockResolvedValue({ available: true, enrolled: true });
     const { container: c } = render(<App />);
-    await waitFor(() => expect(c.querySelector('.unlock-card .ul-field input')).toBeTruthy());
+    await waitFor(() => expect(c.querySelector('.pane.home')).toBeTruthy());
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
     expect(api.biometricUnlock).not.toHaveBeenCalled();
+    await openDatabaseFromHome(c, 'Personal');
+    await waitFor(() => expect(c.querySelector('.unlock-card .ul-field input')).toBeTruthy());
   });
 
   it('enrolls the password after a successful password unlock when remembered', async () => {
@@ -446,6 +487,7 @@ describe('real unlock flow', () => {
       api.listDatabases.mockResolvedValue([LOCKED_DATABASE]);
       api.biometricStatus.mockResolvedValue({ available: true, enrolled: false });
       const { container: c } = render(<App />);
+      await openDatabaseFromHome(c, 'Personal');
       await waitFor(() => expect(c.querySelector('.ul-remember')?.textContent).toContain('Remember with Face ID or Touch ID'));
     } finally {
       Object.defineProperty(navigator, 'userAgent', { configurable: true, value: original });
@@ -467,7 +509,7 @@ describe('real unlock flow', () => {
       () => expect((c.querySelector('.ul-err') || {}).textContent || '').toContain('Incorrect master password'),
       UNLOCK_WAIT,
     );
-    expect(c.querySelector('.body .pane.sidebar')).toBeFalsy();
+    expect(c.querySelector('.body .pane.list')).toBeFalsy();
   });
 });
 
@@ -483,7 +525,7 @@ describe('app idle lock', () => {
     });
     const { container: c } = render(<App />);
 
-    await waitFor(() => expect(c.querySelector('.body .pane.sidebar')).toBeTruthy());
+    await waitFor(() => expect(c.querySelector('.home-db-card[data-database-id="v2"]')).toBeTruthy());
     // Switch to a registered but locked database, reproducing the case where the
     // active view used to tear down the app-wide idle timer.
     fireEvent.keyDown(window, { key: '2', ctrlKey: true });
@@ -507,7 +549,7 @@ describe('selected-entry detail stays fresh after an edit', () => {
     const input = await unlockInput(c);
     fireEvent.change(input, { target: { value: 'correct horse' } });
     fireEvent.submit(c.querySelector('.unlock-card'));
-    await waitFor(() => expect(c.querySelector('.body .pane.detail')).toBeTruthy());
+    await waitFor(() => expect(c.querySelector('.body .pane.list')).toBeTruthy());
 
     // Open the edit form for the auto-selected entry (e1).
     fireEvent.click(c.querySelector('.pane.detail .icon-btn[title="Edit (E)"]'));
@@ -532,6 +574,7 @@ describe('custom attributes can be managed from the detail pane', () => {
   it('edits, duplicates, and confirms deletion of an attribute', async () => {
     api.listDatabases.mockResolvedValue([OPEN_DATABASE]);
     const { container: c } = render(<App />);
+    await openDatabaseFromHome(c, 'Personal');
     await waitFor(() => expect(c.querySelector('.body .pane.detail')).toBeTruthy());
     await waitFor(() => expect(c.querySelector('[aria-label="Edit Host"]')).toBeTruthy());
 

@@ -1,0 +1,218 @@
+// Home landing view and the Two-Factor Authentication codes list.
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(() => Promise.resolve()) }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
+vi.mock('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => ({ startDragging: () => Promise.resolve(), toggleMaximize: () => Promise.resolve() }),
+}));
+
+vi.mock('../src/api.js', () => ({
+  takeOpenedUrls: vi.fn(() => Promise.resolve([])),
+  entryCapabilities: vi.fn(() => Promise.resolve([])),
+  groupCapabilities: vi.fn(() => Promise.resolve([])),
+  listDatabases: vi.fn(),
+  registerDatabase: vi.fn(),
+  createDatabase: vi.fn(),
+  unlockDatabase: vi.fn(),
+  lockDatabase: vi.fn(),
+  listEntries: vi.fn(),
+  listGroups: vi.fn(),
+  setGroupTags: vi.fn(),
+  createGroup: vi.fn(),
+  getField: vi.fn(),
+  getEntryDetail: vi.fn(),
+  getTotp: vi.fn(),
+  getDatabaseMetadata: vi.fn(() => Promise.resolve({ troveUuid: null })),
+  setDatabaseMetadata: vi.fn(),
+  setCustomAttribute: vi.fn(),
+  removeCustomAttribute: vi.fn(),
+  saveEntry: vi.fn(),
+  deleteEntry: vi.fn(),
+  setFavorite: vi.fn(),
+  getSettings: vi.fn(),
+  buildInfo: vi.fn(),
+  setAgentKey: vi.fn(),
+  setSettings: vi.fn(),
+  databaseChangedOnDisk: vi.fn(),
+  reloadDatabase: vi.fn(),
+  biometricStatus: vi.fn(),
+  biometricUnlock: vi.fn(),
+  biometricEnroll: vi.fn(),
+  biometricForget: vi.fn(),
+  getEntryRevisions: vi.fn(),
+  listRevisionEntries: vi.fn(),
+  applyEntryRevision: vi.fn(),
+  setEntryTotp: vi.fn(),
+  parseTotpUri: vi.fn(),
+  decodeTotpQr: vi.fn(),
+}));
+
+import * as api from '../src/api.js';
+import App from '../src/App.jsx';
+
+const ENTRY = {
+  id: 'e1', path: 'work/github', title: 'GitHub', group: ['work'], groupPath: 'work',
+  username: 'alice@example.org', url: 'https://github.com', type: 'login', entryType: 'login',
+  strength: 90, pwLen: 24, fav: false, hasTotp: true, issuer: 'GitHub',
+  created: '2025-01-01T00:00:00Z', modified: '2026-01-01T00:00:00Z', attachmentNames: [],
+};
+const PLAIN_ENTRY = { ...ENTRY, id: 'e2', path: 'work/mail', title: 'Mail', username: 'bob', hasTotp: false };
+const DETAIL = { notes: '', fields: [], password: 'secret' };
+const UNLOCKED = { id: 'v1', name: 'Work', file: 'work.kdbx', path: '/db/work.kdbx', locked: false };
+const LOCKED = { id: 'v2', name: 'Personal', file: 'personal.kdbx', path: '/db/personal.kdbx', locked: true };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.buildInfo.mockResolvedValue({ version: '0.30.0', buildNumber: '1', mode: '', commit: '' });
+  api.getSettings.mockResolvedValue({ systemAgent: false, systemAgentLifetime: 900, systemAgentConfirm: false, materialize: false, idleLockMinutes: 5 });
+  api.setSettings.mockResolvedValue(undefined);
+  api.databaseChangedOnDisk.mockResolvedValue(false);
+  api.biometricStatus.mockResolvedValue({ available: false, enrolled: false });
+  api.listEntries.mockResolvedValue([ENTRY, PLAIN_ENTRY]);
+  api.listGroups.mockResolvedValue([]);
+  api.getEntryDetail.mockResolvedValue(DETAIL);
+  api.getField.mockResolvedValue('secret');
+});
+afterEach(() => { vi.useRealTimers(); });
+
+describe('Home landing view', () => {
+  it('shows registered databases with lock state, quick actions and a prominent 2FA entry point', async () => {
+    api.listDatabases.mockResolvedValue([UNLOCKED, LOCKED]);
+    const { container } = render(<App />);
+    await waitFor(() => expect(container.querySelectorAll('.home-db-card')).toHaveLength(2));
+    expect(container.querySelector('.pane.home')).toBeTruthy();
+    expect(container.querySelector('.home-db-card[data-database-id="v1"]')).toHaveTextContent('Work');
+    expect(container.querySelector('.home-db-card[data-database-id="v1"]')).toHaveTextContent('Unlocked');
+    expect(container.querySelector('.home-db-card[data-database-id="v2"]')).toHaveTextContent('Personal');
+    expect(container.querySelector('.home-db-card[data-database-id="v2"]')).toHaveTextContent('Locked');
+    expect(container.querySelector('.home-db-card[data-database-id="v2"] .home-db-action')).toHaveTextContent('Unlock');
+    expect(container.querySelector('.totp-card')).toHaveTextContent('Two-Factor Authentication');
+    expect(container.querySelector('.totp-card')).toHaveTextContent('View live one-time codes');
+    expect(container.textContent).toContain('Open database');
+    expect(container.textContent).toContain('New database');
+  });
+
+  it('opens an unlocked database from its card and returns Home from desktop navigation', async () => {
+    api.listDatabases.mockResolvedValue([UNLOCKED]);
+    const { container } = render(<App />);
+    const card = await waitFor(() => {
+      const el = container.querySelector('.home-db-card');
+      if (!el) throw new Error('no card');
+      return el;
+    });
+    fireEvent.click(card.querySelector('.home-db-action'));
+    await waitFor(() => expect(container.querySelector('.pane.list')).toBeTruthy());
+    expect(container.querySelectorAll('.list .erow')).toHaveLength(2);
+
+    fireEvent.click([...container.querySelectorAll('.sb-nav-btn')].find((b) => b.textContent.includes('Home')));
+    await waitFor(() => expect(container.querySelector('.pane.home')).toBeTruthy());
+  });
+
+  it('opens the Unlock screen from a locked database card', async () => {
+    api.listDatabases.mockResolvedValue([LOCKED]);
+    const { container } = render(<App />);
+    const card = await waitFor(() => {
+      const el = container.querySelector('.home-db-card[data-database-id="v2"]');
+      if (!el) throw new Error('no card');
+      return el;
+    });
+    fireEvent.click(card.querySelector('.home-db-action'));
+    await waitFor(() => expect(container.querySelector('.unlock-card .ul-field input')).toBeTruthy());
+    expect(container.querySelector('.win-database-name')).toHaveTextContent('personal.kdbx');
+  });
+});
+
+describe('Two-Factor Authentication codes list', () => {
+  it('lists live TOTP entries grouped by database, counts down, copies raw code and opens the entry', async () => {
+    api.listDatabases.mockResolvedValue([UNLOCKED, LOCKED]);
+    api.getTotp.mockResolvedValue({ code: '012345', period: 30, validForSecs: 30 });
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    try {
+      const { container } = render(<App />);
+      await waitFor(() => expect(container.querySelector('.home-db-card')).toBeTruthy());
+      fireEvent.click(container.querySelector('.totp-card'));
+      await waitFor(() => expect(container.querySelector('.pane.totp')).toBeTruthy());
+      expect(container.querySelector('.pane.home')).toBeFalsy();
+      await waitFor(() => expect(container.querySelector('.totp-code')?.textContent).toBe('012 345'));
+      expect(container.querySelector('.totp-group-name')).toHaveTextContent('Work');
+      expect(container.querySelector('.totp-row-title')).toHaveTextContent('GitHub');
+      expect(container.querySelector('.totp-row-sub')).toHaveTextContent('alice@example.org');
+      expect(container.querySelector('.totp-row-sub')).toHaveTextContent('GitHub');
+      expect(container.querySelector('.totp-countdown').textContent).toMatch(/^\d+s/);
+      // Only the entry with TOTP is listed, not plain entries.
+      expect(container.querySelectorAll('.totp-row')).toHaveLength(1);
+      // Locked databases are shown with an unlock path.
+      expect(container.querySelector('.totp-locked-card')).toHaveTextContent('Personal');
+      expect(container.querySelector('.totp-locked-card')).toHaveTextContent('Locked');
+      expect(container.querySelector('.totp-locked-card .home-db-action')).toHaveTextContent('Unlock');
+      expect(container.querySelector('.totp-locked-hint')).toHaveTextContent('Unlock a database');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Copy one-time code' }));
+      expect(write).toHaveBeenLastCalledWith('012345');
+      expect(api.getField).not.toHaveBeenCalled();
+
+      // Clicking the row opens the entry in its database.
+      fireEvent.click(container.querySelector('.totp-row'));
+      await waitFor(() => expect(container.querySelector('.pane.list')).toBeTruthy());
+      await waitFor(() => expect(container.querySelector('.detail .dt-title')?.textContent).toBe('GitHub'));
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it('refreshes the code at rollover and stops timers on unmount', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(58_200));
+    api.listDatabases.mockResolvedValue([UNLOCKED]);
+    api.getTotp
+      .mockResolvedValueOnce({ code: '012345', period: 30, validForSecs: 2 })
+      .mockResolvedValueOnce({ code: '07081804', period: 30, validForSecs: 30 });
+    const { container, unmount } = render(<App />);
+    // Flush listDatabases and the lazy entry load while fake timers are off the real clock.
+    for (let i = 0; i < 6; i += 1) await act(async () => { await Promise.resolve(); });
+    fireEvent.click(container.querySelector('.totp-card'));
+    for (let i = 0; i < 6; i += 1) await act(async () => { await Promise.resolve(); });
+    expect(container.querySelector('.totp-code')?.textContent).toBe('012 345');
+    await act(() => vi.advanceTimersByTimeAsync(2001));
+    expect(container.querySelector('.totp-code')?.textContent).toBe('0708 1804');
+    expect(api.getTotp).toHaveBeenCalledTimes(2);
+    unmount();
+    await act(() => vi.advanceTimersByTimeAsync(40_000));
+    expect(api.getTotp).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the empty state when no unlocked entry has a 2FA code', async () => {
+    api.listDatabases.mockResolvedValue([UNLOCKED]);
+    api.listEntries.mockResolvedValue([PLAIN_ENTRY]);
+    const { container } = render(<App />);
+    await waitFor(() => expect(container.querySelector('.home-db-card')).toBeTruthy());
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.click(container.querySelector('.totp-card'));
+    await waitFor(() => expect(container.querySelector('.totp-empty')).toBeTruthy());
+    expect(container.querySelector('.totp-empty')).toHaveTextContent('No two-factor authentication codes');
+    expect(container.querySelectorAll('.totp-row')).toHaveLength(0);
+  });
+
+  it('unlocks a locked database from the 2FA view', async () => {
+    api.listDatabases.mockResolvedValue([LOCKED]);
+    const { container } = render(<App />);
+    const card = await waitFor(() => {
+      const el = container.querySelector('.home-db-card');
+      if (!el) throw new Error('no card');
+      return el;
+    });
+    fireEvent.click(card.querySelector('.home-db-action'));
+    await waitFor(() => expect(container.querySelector('.unlock-card')).toBeTruthy());
+    // Return Home and use the sidebar 2FA navigation instead.
+    fireEvent.click([...container.querySelectorAll('.sb-nav-btn')].find((b) => b.textContent.includes('Two-Factor')));
+    await waitFor(() => expect(container.querySelector('.pane.totp')).toBeTruthy());
+    const locked = container.querySelector('.totp-locked-card');
+    expect(locked).toHaveTextContent('Personal');
+    fireEvent.click(locked.querySelector('.home-db-action'));
+    await waitFor(() => expect(container.querySelector('.unlock-card .ul-field input')).toBeTruthy());
+  });
+});

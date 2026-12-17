@@ -3,7 +3,7 @@
 // locked database and selected.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { fireEvent, render, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(() => Promise.resolve()) }));
@@ -93,25 +93,57 @@ beforeEach(() => {
 });
 afterEach(() => { window.matchMedia = originalMatchMedia; });
 
+async function openFromHome(container) {
+  const card = await waitFor(() => {
+    const el = container.querySelector('.home-db-card');
+    if (!el) throw new Error('no home database card yet');
+    return el;
+  });
+  fireEvent.click(card.querySelector('.home-db-action'));
+}
+
 describe('phone layout', () => {
-  it('keeps the desktop three panes and no mobile bar on a wide window', async () => {
+  it('keeps the desktop three panes, with Home in the center by default, on a wide window', async () => {
     const { container } = render(<App />);
-    await waitFor(() => expect(container.querySelectorAll('.list .erow')).toHaveLength(1));
+    await waitFor(() => expect(container.querySelector('.pane.home')).toBeTruthy());
     expect(container.querySelector('.body').classList.contains('mobile')).toBe(false);
     expect(container.querySelector('.mobile-bar')).toBeFalsy();
+    expect(container.querySelector('.mobile-header')).toBeFalsy();
     expect(container.querySelector('.body .pane.sidebar')).toBeTruthy();
+    expect(container.querySelector('.body .pane.home')).toBeTruthy();
+    expect(container.querySelector('.body .pane.detail')).toBeTruthy();
+    expect(container.querySelector('.list .erow')).toBeFalsy();
+
+    // Opening a database restores the classic entry list and detail pane.
+    await openFromHome(container);
+    await waitFor(() => expect(container.querySelectorAll('.list .erow')).toHaveLength(1));
     expect(container.querySelector('.body .pane.list')).toBeTruthy();
     expect(container.querySelector('.body .pane.detail')).toBeTruthy();
+
+    // Home is reachable again from the sidebar navigation.
+    fireEvent.click([...container.querySelectorAll('.sb-nav-btn')].find((b) => b.textContent.includes('Home')));
+    await waitFor(() => expect(container.querySelector('.pane.home')).toBeTruthy());
   });
 
-  it('shows one pane at a time with navigation between folders, list and detail', async () => {
+  it('defaults to Home single-pane, then navigates folders, list, detail and back Home', async () => {
     setMobile(true);
     const { container } = render(<App />);
-    await waitFor(() => expect(container.querySelectorAll('.list .erow')).toHaveLength(1));
-    const body = container.querySelector('.body');
+    const body = await waitFor(() => {
+      const el = container.querySelector('.body');
+      if (!el) throw new Error('no body yet');
+      return el;
+    });
+    await waitFor(() => expect(container.querySelector('.pane.home')).toBeTruthy());
     expect(body.classList.contains('mobile')).toBe(true);
-    expect(body.dataset.pane).toBe('list');
+    expect(body.dataset.pane).toBe('home');
     expect(container.querySelector('.mobile-bar')).toBeTruthy();
+    expect(container.querySelector('.mobile-header')).toBeTruthy();
+    expect(container.querySelector('.mobile-header').textContent).toContain('Trove');
+
+    // Home -> open the database -> its entry list.
+    await openFromHome(container);
+    await waitFor(() => expect(body.dataset.pane).toBe('list'));
+    await waitFor(() => expect(container.querySelectorAll('.list .erow')).toHaveLength(1));
 
     // List -> folders, then pick a folder and return to its list.
     fireEvent.click(container.querySelector('.mobile-back[aria-label="Show folders"]'));
@@ -126,6 +158,48 @@ describe('phone layout', () => {
     expect(container.querySelector('.detail .dt-title').textContent).toBe('postgres');
     fireEvent.click(container.querySelector('.mobile-back[aria-label="Back to entries"]'));
     await waitFor(() => expect(body.dataset.pane).toBe('list'));
+
+    // Return Home from the mobile navigation control.
+    fireEvent.click(container.querySelector('.mobile-home[aria-label="Home"]'));
+    await waitFor(() => expect(body.dataset.pane).toBe('home'));
+    expect(container.querySelector('.pane.home')).toBeTruthy();
+  });
+
+  it('keeps the persistent mobile header across Home, 2FA, database views and Settings', async () => {
+    setMobile(true);
+    api.listEntries.mockResolvedValue([{ ...ENTRIES[0], hasTotp: true }]);
+    api.getTotp.mockResolvedValue({ code: '012345', period: 30, validForSecs: 30 });
+    const { container } = render(<App />);
+    await waitFor(() => expect(container.querySelector('.pane.home')).toBeTruthy());
+    const header = container.querySelector('.mobile-header');
+    expect(header).toBeTruthy();
+    expect(header.querySelector('img')).toBeTruthy();
+    expect(header.textContent).toContain('Trove');
+    expect(header.querySelector('[aria-label="Home"]')).toBeTruthy();
+    expect(header.querySelector('[aria-label="Two-Factor Authentication"]')).toBeTruthy();
+    expect(header.querySelector('[aria-label="Settings"]')).toBeTruthy();
+    // Theme convenience controls stay out of the mobile header and live in Settings.
+    expect(header.querySelector('[aria-label*="theme" i]')).toBeNull();
+    expect([...header.querySelectorAll('button')].some((b) => /theme|light|dark/i.test(b.textContent + b.getAttribute('aria-label')))).toBe(false);
+
+    // Header 2FA action opens the codes list, still under the header.
+    fireEvent.click(header.querySelector('[aria-label="Two-Factor Authentication"]'));
+    await waitFor(() => expect(container.querySelector('.pane.totp')).toBeTruthy());
+    expect(container.querySelector('.mobile-header')).toBeTruthy();
+    await waitFor(() => expect(container.querySelector('.totp-code')?.textContent).toContain('012 345'));
+
+    // Header Home returns to Home, then database list/detail views keep the header too.
+    fireEvent.click(header.querySelector('[aria-label="Home"]'));
+    await openFromHome(container);
+    await waitFor(() => expect(container.querySelector('.pane.list')).toBeTruthy());
+    expect(container.querySelector('.mobile-header')).toBeTruthy();
+
+    // Settings view keeps the header and owns the theme options.
+    fireEvent.click(container.querySelector('.mobile-header [aria-label="Settings"]'));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument());
+    expect(container.querySelector('.mobile-header')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Light' }));
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('light'));
   });
 });
 
