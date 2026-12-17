@@ -28,6 +28,7 @@ vi.mock('@tauri-apps/api/window', () => ({
 }));
 
 vi.mock('../src/api.js', () => ({
+  takeOpenedUrls: vi.fn(() => Promise.resolve([])),
   entryCapabilities: vi.fn(() => Promise.resolve([])),
   groupCapabilities: vi.fn(() => Promise.resolve([])),
   listDatabases: vi.fn(),
@@ -270,8 +271,8 @@ async function unlockInput(c) {
 describe('real unlock flow', () => {
   it('renders unlock progress events and drains queued steps before opening the database', async () => {
     let emitProgress;
-    listen.mockImplementation((_event, callback) => {
-      emitProgress = callback;
+    listen.mockImplementation((event, callback) => {
+      if (event === 'unlock-progress') emitProgress = callback;
       return Promise.resolve(() => {});
     });
     api.listDatabases.mockResolvedValue([LOCKED_DATABASE]);

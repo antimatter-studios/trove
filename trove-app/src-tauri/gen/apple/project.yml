@@ -60,6 +60,25 @@ targets:
         CFBundleShortVersionString: 0.29.0
         CFBundleVersion: "0.29.0"
         NSFaceIDUsageDescription: Trove uses Face ID to unlock a database you have already opened with its password.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: KeePass Database
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - com.antimatterstudios.trove.kdbx
+            CFBundleTypeExtensions:
+              - kdbx
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.antimatterstudios.trove.kdbx
+            UTTypeDescription: KeePass Database
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - kdbx
+              public.mime-type:
+                - application/x-keepass2
+        LSSupportsOpeningDocumentsInPlace: false
     entitlements:
       path: trove-app_iOS/trove-app_iOS.entitlements
     scheme:

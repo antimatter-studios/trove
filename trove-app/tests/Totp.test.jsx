@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn().mockResolvedValue(() => {}) }));
 vi.mock('../src/api.js', () => ({
+  takeOpenedUrls: vi.fn(() => Promise.resolve([])),
   entryCapabilities: vi.fn().mockResolvedValue([]),
   getTotp: vi.fn(),
 }));

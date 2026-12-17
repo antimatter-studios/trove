@@ -26,6 +26,7 @@ vi.mock('@tauri-apps/api/window', () => ({
 }));
 
 vi.mock('../src/api.js', () => ({
+  takeOpenedUrls: vi.fn(() => Promise.resolve([])),
   entryCapabilities: vi.fn(() => Promise.resolve([])),
   groupCapabilities: vi.fn(() => Promise.resolve([])),
   listDatabases: vi.fn(),

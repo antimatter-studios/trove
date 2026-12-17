@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../src/api.js', () => ({
+  takeOpenedUrls: vi.fn(() => Promise.resolve([])),
   getDatabaseMetadata: vi.fn(),
   setDatabaseMetadata: vi.fn(),
 }));

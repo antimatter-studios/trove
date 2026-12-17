@@ -27,6 +27,12 @@ export function registerDatabase(path) {
   return invoke('register_database', { path });
 }
 
+// URLs the OS delivered to the app (.kdbx opened from Files / share sheet).
+// Drains the queue: each URL is handled exactly once.
+export function takeOpenedUrls() {
+  return invoke('take_opened_urls');
+}
+
 // create_database(path, password) -> DatabaseDto  (new .kdbx, registered unlocked)
 export function createDatabase(path, password) {
   return invoke('create_database', { path, password });

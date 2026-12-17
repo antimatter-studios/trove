@@ -977,3 +977,132 @@ textarea.inp { height: auto; padding: 10px 12px; resize: vertical; line-height: 
 .totp-preview-row { display: flex; align-items: baseline; gap: 12px; font-size: 12.5px; }
 .totp-preview-row > span { width: 72px; flex: none; color: var(--text-dim); font-weight: 600; font-size: 11.5px; }
 .totp-preview-row > strong { font-weight: 500; color: var(--text); font-family: var(--font-mono); overflow-wrap: anywhere; }
+
+/* ============ PHONE LAYOUT ============
+   An iPhone shows a single pane at a time: folders, then the entry list, then
+   the entry detail, with a back button in the mobile bar. The desktop layout
+   above this block is unchanged. */
+@media (max-width: 900px), (pointer: coarse) and (max-width: 1024px) {
+  .titlebar {
+    height: calc(40px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) 10px 0;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .win-brand span { display: none; }
+  .win-title { min-width: 0; overflow: hidden; }
+  .win-database-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .win-ver { display: none; }
+
+  .mobile-bar {
+    flex: none; display: flex; align-items: center; gap: 10px;
+    height: 48px; padding: 0 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-1);
+  }
+  .mobile-back, .mobile-action {
+    display: inline-flex; align-items: center; gap: 5px;
+    min-height: 36px; border: 0; background: transparent;
+    color: var(--accent-strong); font-size: 14px; font-weight: 600;
+    padding: 0 4px; border-radius: 8px; max-width: 55%;
+  }
+  .mobile-back:hover, .mobile-action:hover { background: var(--bg-2); }
+  .mobile-back .ic { flex: none; }
+  .back-chev { transform: rotate(180deg); }
+  .mobile-title {
+    flex: 1; min-width: 0; text-align: center; font-size: 14px; font-weight: 600;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .mobile-count { margin-left: auto; font-size: 12px; color: var(--text-faint); font-family: var(--font-mono); }
+
+  .body.mobile { flex-direction: column; }
+  .body.mobile > .pane-divider { display: none; }
+  .body.mobile > .sidebar,
+  .body.mobile > .list,
+  .body.mobile > .detail,
+  .body.mobile > .database-sync {
+    display: none; flex: 1 1 100%; width: 100%; max-width: 100%; min-width: 0;
+  }
+  .body.mobile[data-pane="groups"] > .sidebar,
+  .body.mobile[data-pane="list"] > .list,
+  .body.mobile[data-pane="detail"] > .detail,
+  .body.mobile[data-pane="sync"] > .database-sync { display: flex; }
+  .body.mobile .pane { flex: 1 1 100%; min-width: 0; }
+
+  .body.mobile .sb-scroll { padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
+  .body.mobile .sb-new { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .body.mobile .sb-foot { display: none; }
+  .body.mobile .list-scroll { padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
+  .body.mobile .detail-scroll { padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+  .body.mobile .detail-bar {
+    height: 44px; padding: 0 6px; gap: 2px;
+    overflow-x: auto; justify-content: flex-end;
+  }
+  .body.mobile .icon-btn { width: 40px; height: 40px; }
+  .body.mobile .tree-row { height: 38px; }
+  .body.mobile .tree-row .tr-edit-tags { display: grid; place-items: center; }
+  .body.mobile .list-search { margin: 8px 10px 0; height: 38px; }
+  .body.mobile .list-search input { font-size: 16px; }
+  .body.mobile .col-head { display: none; }
+  .body.mobile .erow { grid-template-columns: minmax(0, 1fr) auto; height: 60px; padding: 0 14px; }
+  .body.mobile .cell-mod { font-size: 11px; }
+
+  .body.mobile .dt-hero { padding: 16px 14px 14px; }
+  .body.mobile .dt-titlerow { flex-wrap: wrap; gap: 10px; }
+  .body.mobile .dt-title { font-size: 19px; overflow-wrap: anywhere; }
+  .body.mobile .dt-actions { margin-left: 0; width: 100%; justify-content: flex-end; }
+  .body.mobile .dt-section { padding: 14px; }
+  .body.mobile .field { flex-wrap: wrap; gap: 8px; padding: 10px; }
+  .body.mobile .field .fk { min-width: 70px; max-width: 40%; }
+  .body.mobile .field .facts { opacity: 1; margin-left: auto; }
+  .body.mobile .field .fv { font-size: 14px; }
+  .body.mobile .meta-grid { grid-template-columns: 1fr; }
+  .body.mobile .att-mat input[type="text"],
+  .body.mobile .att-mat input:not([type]) { font-size: 16px; }
+
+  .desk { padding: 0; }
+  .window { width: 100%; height: 100%; max-width: none; border: none; border-radius: 0; box-shadow: none; }
+  .unlock-desk {
+    padding: 16px; align-items: flex-start;
+    padding-top: max(16px, env(safe-area-inset-top, 0px));
+  }
+  .unlock-card { padding: 24px 18px 22px; border-radius: 16px; }
+  .ul-field input, .inp, textarea.inp, .pal-input input,
+  .set-num .inp, .att-new input { font-size: 16px; }
+
+  .scrim {
+    padding: 10px; padding-top: max(10px, env(safe-area-inset-top, 0px));
+    align-items: flex-start; overflow-y: auto;
+  }
+  .scrim.center {
+    align-items: center;
+    padding: max(10px, env(safe-area-inset-top, 0px)) 10px max(10px, env(safe-area-inset-bottom, 0px));
+  }
+  .modal { width: 100%; max-height: calc(100dvh - 20px); border-radius: 14px; }
+  .modal-head { padding: 14px; }
+  .modal-body { padding: 14px; }
+  .modal-foot {
+    padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+    flex-wrap: wrap;
+  }
+  .modal-foot > button { min-height: 40px; }
+  .palette { width: 100%; border-radius: 14px; }
+  .pal-list { max-height: 60dvh; }
+  .pal-foot { display: none; }
+  .popover, .popover.vsw {
+    position: fixed;
+    top: max(52px, calc(env(safe-area-inset-top, 0px) + 48px));
+    left: 10px; right: 10px; width: auto; min-width: 0; max-width: none;
+    max-height: calc(100dvh - 80px); overflow-y: auto;
+  }
+  .toast-wrap { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); padding: 0 12px; }
+  .toast { min-width: 0; max-width: 100%; }
+  .help-grid { grid-template-columns: 1fr; }
+  .set-row { padding: 12px; }
+  .att-row { flex-wrap: wrap; }
+  .cap-row { align-items: flex-start; }
+  .cap-add { flex-wrap: wrap; }
+  .fd-row { flex-wrap: wrap; }
+  .fd-row .inp { width: 100%; }
+  .revision-sides { grid-template-columns: 1fr; }
+}
