@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1A2B3C4D5E6F708192A3B4C5 /* LocalAuthentication.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2B3C4D5E6F708192A3B4C5D6 /* LocalAuthentication.framework */; };
 		26D130FE25B6425F20B3B966 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2320B0A5FAA93B7E345F2E6D /* MetalKit.framework */; };
 		4148CC877D1921B91D7C3A95 /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = D6529C9861FD31B79D07AF3A /* libapp.a */; };
 		49F734402059FA91F3A4BA80 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F891DC935A7EAFAC72635BD9 /* QuartzCore.framework */; };
@@ -23,6 +24,7 @@
 
 /* Begin PBXFileReference section */
 		0A4A39DE1E93DB7E11B88EA8 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		2B3C4D5E6F708192A3B4C5D6 /* LocalAuthentication.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = LocalAuthentication.framework; path = System/Library/Frameworks/LocalAuthentication.framework; sourceTree = SDKROOT; };
 		16A39D9F0C76A072AC405360 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		2320B0A5FAA93B7E345F2E6D /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
 		28437FB42531CA048050724C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -53,6 +55,7 @@
 			files = (
 				4148CC877D1921B91D7C3A95 /* libapp.a in Frameworks */,
 				AA6C1AF4F96CE1AFB71CA944 /* CoreGraphics.framework in Frameworks */,
+				1A2B3C4D5E6F708192A3B4C5 /* LocalAuthentication.framework in Frameworks */,
 				F9A70FAD7412113BC8A70A94 /* Metal.framework in Frameworks */,
 				26D130FE25B6425F20B3B966 /* MetalKit.framework in Frameworks */,
 				49F734402059FA91F3A4BA80 /* QuartzCore.framework in Frameworks */,
@@ -155,6 +158,7 @@
 			isa = PBXGroup;
 			children = (
 				0A4A39DE1E93DB7E11B88EA8 /* CoreGraphics.framework */,
+				2B3C4D5E6F708192A3B4C5D6 /* LocalAuthentication.framework */,
 				D6529C9861FD31B79D07AF3A /* libapp.a */,
 				8C8A2A588911B78932F70A9C /* Metal.framework */,
 				2320B0A5FAA93B7E345F2E6D /* MetalKit.framework */,

@@ -14,6 +14,19 @@ import { baseGroup, displayEntryPath, resolveEntryPath } from './tree.js';
 // isn't perceived as a change — the list just blinks.
 const MIN_STEP_MS = 220;
 
+// LocalAuthentication chooses Face ID or Touch ID for us on iOS, so the UI
+// names both rather than guessing from a device model.
+function biometricName() {
+  try {
+    const ua = navigator.userAgent || "";
+    const ios = /iPad|iPhone|iPod/.test(ua) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    return ios ? "Face ID or Touch ID" : "Touch ID";
+  } catch (e) {
+    return "Touch ID";
+  }
+}
+
 const UNLOCK_STEPS = [
   { step: "open", label: "Decrypting the database" },
   { step: "entries", label: "Reading entries" },
@@ -45,7 +58,8 @@ function UnlockProgress({ progress }) {
   );
 }
 
-function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember }) {
+function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, autoUnlock, onAutoUnlock }) {
+  const bioName = biometricName();
   const [pw, setPw] = React.useState("");
   // { available, enrolled } — asked per database, and again whenever this screen
   // is shown, because both halves change without the app being told.
@@ -59,6 +73,7 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember }
   // step id → { state, detail }, filled in by `unlock-progress` events.
   const [progress, setProgress] = React.useState({});
   const ref = React.useRef(null);
+  const autoTried = React.useRef(false);
 
   // Only listen while an unlock is actually running: the backend emits to the
   // whole window, and a stale listener would repaint a card nobody is looking
@@ -139,7 +154,7 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember }
         try {
           await onRemember(password);
         } catch (e3) {
-          console.warn("could not remember this password for Touch ID", e3);
+          console.warn(`could not remember this password for ${bioName}`, e3);
         }
       }
       await drained();
@@ -153,9 +168,10 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember }
     }
   };
 
-  // Touch ID: the fingerprint releases a password kept in the login keychain,
-  // and from there this is an ordinary unlock. A cancelled prompt is not an
-  // error — it returns null and leaves the password field exactly as it was.
+  // Biometric unlock: Touch ID on macOS, Face ID or Touch ID on iOS releases
+  // the stored password, and from there this is an ordinary unlock. A cancelled
+  // prompt is not an error — it returns null and leaves the password field
+  // exactly as it was.
   const touchId = async () => {
     if (busy) return;
     setBusy(true); setErr(false); setProgress({});
@@ -171,6 +187,18 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember }
       ref.current && ref.current.focus();
     }
   };
+
+  // Startup auto-open: only once per launch (App clears autoUnlock after this
+  // attempt), and only when this database actually has a stored password and
+  // biometry is available. A cancel lands on the normal password screen.
+  React.useEffect(() => {
+    if (!autoUnlock || autoTried.current) return;
+    if (!bio.available || !bio.enrolled) return;
+    autoTried.current = true;
+    if (onAutoUnlock) onAutoUnlock();
+    touchId();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoUnlock, bio.available, bio.enrolled]);
 
   // Split the path so the chip truncates the *directory* (ellipsis) while
   // always keeping the filename visible — right-truncating the whole path
@@ -237,13 +265,13 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember }
               type="checkbox" checked={remember}
               onChange={(e) => setRemember(e.target.checked)}
             />
-            <span><Icon name="fingerprint" size={14} /> Remember with Touch ID</span>
+            <span><Icon name="fingerprint" size={14} /> Remember with {bioName}</span>
           </label>
         )}
 
         {bio.available && bio.enrolled && (
           <button type="button" className="ul-touchid" onClick={touchId}>
-            <Icon name="fingerprint" size={17} /> Unlock with Touch ID
+            <Icon name="fingerprint" size={17} /> Unlock with {bioName}
           </button>
         )}
 

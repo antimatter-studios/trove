@@ -59,6 +59,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.28.1
         CFBundleVersion: "0.28.1"
+        NSFaceIDUsageDescription: Trove uses Face ID to unlock a database you have already opened with its password.
     entitlements:
       path: trove-app_iOS/trove-app_iOS.entitlements
     scheme:
@@ -81,6 +82,7 @@ targets:
       - sdk: CoreGraphics.framework
       - sdk: Metal.framework
       - sdk: MetalKit.framework
+      - sdk: LocalAuthentication.framework
       - sdk: QuartzCore.framework
       - sdk: Security.framework
       - sdk: UIKit.framework

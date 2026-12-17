@@ -20,6 +20,9 @@ const SIDEBAR_MIN = 170, SIDEBAR_MAX = 420;
 const LIST_MIN = 240, LIST_MAX = 620;
 const clampW = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const isFavoriteTag = (tag) => tag.toLowerCase() === "favorite";
+// Last active database, so the next launch selects it and can auto-prompt for
+// its stored biometric password.
+const LAST_DATABASE_KEY = "trove.lastDatabaseId";
 
 // A draggable vertical divider between two panes. Reports incremental cursor
 // deltas while dragging; double-click resets the adjacent pane to its default.
@@ -88,6 +91,9 @@ function App() {
   // databases: each is a DatabaseDto (id/name/file/path/locked) + per-database view state.
   const [databases, setDatabases] = useState([]);
   const [activeId, setActiveId] = useState(null);
+  // Set once at startup for the database that should offer its biometric prompt
+  // on app open; cleared after the one attempt so a cancel never loops.
+  const [autoUnlockId, setAutoUnlockId] = useState(null);
   const databaseStateRef = useRef({ databases, activeId });
   databaseStateRef.current = { databases, activeId };
   const database = databases.find((v) => v.id === activeId) || databases[0] || NO_DATABASE;
@@ -214,14 +220,34 @@ function App() {
   useEffect(() => { document.documentElement.dataset.accent = accent; try { localStorage.setItem("trove.accent", accent); } catch (e) {} }, [accent]);
 
   // ---- startup: load persisted registered databases (all come back locked) ----
+  const startupLoaded = useRef(false);
   useEffect(() => {
+    if (startupLoaded.current) return;
+    startupLoaded.current = true;
     api.listDatabases().then((vs) => {
       const mapped = (vs || []).map(withViewState);
       setDatabases(mapped);
-      if (mapped.length) setActiveId(mapped[0].id);
-      else setOpenDatabase(true);
+      if (!mapped.length) {
+        setOpenDatabase(true);
+        return;
+      }
+      let lastId = null;
+      try { lastId = localStorage.getItem(LAST_DATABASE_KEY); } catch (e) {}
+      const saved = lastId ? mapped.find((v) => v.id === lastId) : null;
+      const chosen = saved || mapped[0];
+      setActiveId(chosen.id);
+      // Last-opened database, or the only one registered when there is no
+      // remembering id yet. Whether it actually has a stored password is asked
+      // by Unlock before prompting.
+      const auto = saved || (mapped.length === 1 ? mapped[0] : null);
+      if (auto) setAutoUnlockId(auto.id);
     }).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!activeId) return;
+    try { localStorage.setItem(LAST_DATABASE_KEY, activeId); } catch (e) {}
+  }, [activeId]);
 
   // ---- tree, filtered + sorted list ----
   const tree = React.useMemo(() => buildTree(entries, database.groups), [entries, database.groups]);
@@ -427,6 +453,7 @@ function App() {
   const touchIdUnlock = async () => await api.biometricUnlock(database.id);
   // Called after a successful password unlock, with the password that worked.
   const touchIdRemember = async (pw) => await api.biometricEnroll(database.id, pw);
+  const clearAutoUnlock = useCallback(() => setAutoUnlockId(null), []);
   const unlockReady = async (list) => {
     const [groups, metadata] = await Promise.all([
       api.listGroups(database.id).catch(() => []),
@@ -470,6 +497,9 @@ function App() {
       setDetail({ notes: "", fields: [], password: "" });
       setMetadataOpen(false); setGroupEditor(null);
       switchDatabase((remaining.find((item) => !item.locked) || remaining[0])?.id || null);
+      if (!remaining.length) {
+        try { localStorage.removeItem(LAST_DATABASE_KEY); } catch (e) {}
+      }
     }
     if (!remaining.length) {
       setSwitcher(false); setOpenDatabase(true);
@@ -836,7 +866,7 @@ function App() {
 
         {/* body */}
         {locked ? (
-          <Unlock database={database} onUnlock={unlock} onReady={unlockReady} onChange={() => setSwitcher(true)} onTouchId={touchIdUnlock} onRemember={touchIdRemember} />
+          <Unlock database={database} onUnlock={unlock} onReady={unlockReady} onChange={() => setSwitcher(true)} onTouchId={touchIdUnlock} onRemember={touchIdRemember} autoUnlock={autoUnlockId === database.id} onAutoUnlock={clearAutoUnlock} />
         ) : (
           <div className="body" style={{ "--sidebar-w": sidebarW + "px", "--list-w": listW + "px" }}>
             <Sidebar tree={tree} selectedGroup={syncOpen ? null : group} onSelectGroup={setGroup} onEditGroupTags={setGroupEditor} drag={syncOpen ? null : drag} onDragStart={syncOpen ? undefined : startDrag} database={database} onSwitcher={() => setSwitcher(true)} onEditMetadata={() => setMetadataOpen(true)} onSync={() => setSyncOpen(true)} syncSelected={syncOpen} onNew={openNew} onDataLock={dataLock} idleLabel={idleLabel} />

@@ -350,6 +350,107 @@ describe('real unlock flow', () => {
     expect(c.querySelector('.body .pane.sidebar')).toBeFalsy();
   });
 
+  it('remembers and reopens the last active database on launch', async () => {
+    api.listDatabases.mockResolvedValue([LOCKED_DATABASE, SECOND_LOCKED_DATABASE]);
+    localStorage.setItem('trove.lastDatabaseId', 'v2');
+    const { container: c } = render(<App />);
+    await waitFor(() => expect(c.querySelector('.unlock-card .vc-name')?.textContent).toBe('Work'), UNLOCK_WAIT);
+    expect(localStorage.getItem('trove.lastDatabaseId')).toBe('v2');
+  });
+
+  it('persists the active database after switching to another one', async () => {
+    api.listDatabases.mockResolvedValue([LOCKED_DATABASE, SECOND_LOCKED_DATABASE]);
+    const { container: c } = render(<App />);
+    await waitFor(() => expect(c.querySelector('.unlock-card .vc-name')?.textContent).toBe('Personal'), UNLOCK_WAIT);
+    fireEvent.keyDown(window, { key: '2', ctrlKey: true });
+    await waitFor(() => expect(c.querySelector('.unlock-card .vc-name')?.textContent).toBe('Work'), UNLOCK_WAIT);
+    expect(localStorage.getItem('trove.lastDatabaseId')).toBe('v2');
+  });
+
+  it('automatically prompts for biometric unlock on launch when the last database is enrolled', async () => {
+    api.listDatabases.mockResolvedValue([LOCKED_DATABASE]);
+    api.biometricStatus.mockResolvedValue({ available: true, enrolled: true });
+    api.biometricUnlock.mockResolvedValue(ENTRIES);
+    const { container: c } = render(<App />);
+    await waitFor(() => expect(api.biometricUnlock).toHaveBeenCalledWith('v1'), UNLOCK_WAIT);
+    await waitFor(() => expect(c.querySelector('.body .pane.sidebar')).toBeTruthy(), UNLOCK_WAIT);
+    expect(api.biometricUnlock).toHaveBeenCalledTimes(1);
+    expect(c.querySelector('.list .erow')).toBeTruthy();
+  });
+
+  it('auto-prompts the remembered database among several, not the first one', async () => {
+    api.listDatabases.mockResolvedValue([LOCKED_DATABASE, SECOND_LOCKED_DATABASE]);
+    localStorage.setItem('trove.lastDatabaseId', 'v2');
+    api.biometricStatus.mockResolvedValue({ available: true, enrolled: true });
+    api.biometricUnlock.mockResolvedValue(null);
+    const { container: c } = render(<App />);
+    await waitFor(() => expect(api.biometricStatus).toHaveBeenCalledWith('v2'), UNLOCK_WAIT);
+    await waitFor(() => expect(api.biometricUnlock).toHaveBeenCalledWith('v2'), UNLOCK_WAIT);
+    expect(api.biometricStatus).not.toHaveBeenCalledWith('v1');
+    await waitFor(() => expect(c.querySelector('.unlock-card .ul-field input')).toBeTruthy());
+  });
+
+  it('a cancelled automatic prompt stays on the password screen and prompts only once', async () => {
+    api.listDatabases.mockResolvedValue([LOCKED_DATABASE]);
+    api.biometricStatus.mockResolvedValue({ available: true, enrolled: true });
+    api.biometricUnlock.mockResolvedValue(null);
+    const { container: c } = render(<App />);
+    await waitFor(() => expect(api.biometricUnlock).toHaveBeenCalledWith('v1'), UNLOCK_WAIT);
+    await waitFor(() => expect(c.querySelector('.unlock-card .ul-field input')).toBeTruthy());
+    expect(c.querySelector('.ul-err').textContent.trim()).toBe('');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+    expect(api.biometricUnlock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not auto-prompt without a stored password', async () => {
+    api.listDatabases.mockResolvedValue([LOCKED_DATABASE]);
+    api.biometricStatus.mockResolvedValue({ available: true, enrolled: false });
+    const { container: c } = render(<App />);
+    await waitFor(() => expect(c.querySelector('.unlock-card .ul-field input')).toBeTruthy());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(api.biometricUnlock).not.toHaveBeenCalled();
+  });
+
+  it('does not auto-prompt the first database when several are registered and none was remembered', async () => {
+    api.listDatabases.mockResolvedValue([LOCKED_DATABASE, SECOND_LOCKED_DATABASE]);
+    api.biometricStatus.mockResolvedValue({ available: true, enrolled: true });
+    const { container: c } = render(<App />);
+    await waitFor(() => expect(c.querySelector('.unlock-card .ul-field input')).toBeTruthy());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(api.biometricUnlock).not.toHaveBeenCalled();
+  });
+
+  it('enrolls the password after a successful password unlock when remembered', async () => {
+    api.listDatabases.mockResolvedValue([LOCKED_DATABASE]);
+    api.biometricStatus.mockResolvedValue({ available: true, enrolled: false });
+    api.unlockDatabase.mockResolvedValue(ENTRIES);
+    api.biometricEnroll.mockResolvedValue(undefined);
+    const { container: c } = render(<App />);
+    const input = await unlockInput(c);
+    expect(c.querySelector('.ul-remember')?.textContent).toContain('Remember with Touch ID');
+    fireEvent.click(c.querySelector('.ul-remember input'));
+    fireEvent.change(input, { target: { value: 'correct horse' } });
+    fireEvent.submit(c.querySelector('.unlock-card'));
+    await waitFor(() => expect(api.biometricEnroll).toHaveBeenCalledWith('v1', 'correct horse'), UNLOCK_WAIT);
+    await waitFor(() => expect(c.querySelector('.body .pane.sidebar')).toBeTruthy(), UNLOCK_WAIT);
+  });
+
+  it('uses Face ID or Touch ID wording on iOS', async () => {
+    const original = navigator.userAgent;
+    Object.defineProperty(navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15',
+    });
+    try {
+      api.listDatabases.mockResolvedValue([LOCKED_DATABASE]);
+      api.biometricStatus.mockResolvedValue({ available: true, enrolled: false });
+      const { container: c } = render(<App />);
+      await waitFor(() => expect(c.querySelector('.ul-remember')?.textContent).toContain('Remember with Face ID or Touch ID'));
+    } finally {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: original });
+    }
+  });
+
   it('a wrong password surfaces the backend error and stays locked', async () => {
     api.listDatabases.mockResolvedValue([LOCKED_DATABASE]);
     api.unlockDatabase.mockRejectedValue('Incorrect master password');
