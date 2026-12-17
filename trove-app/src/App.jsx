@@ -1014,6 +1014,7 @@ function App() {
         {isMobile && (
           <MobileHeader
             hasDatabases={databases.length > 0}
+            version={buildLabel}
             onHome={goHome}
             onTotp={openTotpList}
             onOpenDatabase={() => setOpenDatabase(true)}

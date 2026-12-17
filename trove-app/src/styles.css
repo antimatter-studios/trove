@@ -1133,7 +1133,11 @@ textarea.inp { height: auto; padding: 10px 12px; resize: vertical; line-height: 
   padding: 4px 8px; line-height: 1.2;
 }
 .home-bottom-actions { display: flex; gap: 8px; margin-top: 16px; min-width: 0; }
-.home-bottom-actions > button { flex: 1 1 0; min-width: 0; justify-content: center; }
+.home-bottom-actions > button {
+  flex: 1 1 0; min-width: 0; height: 44px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+}
+.home-bottom-actions > button svg { flex: none; }
 .home-hero, .totp-head { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
 .home-badge {
   width: 50px; height: 50px; border-radius: 14px; flex: none;
@@ -1260,6 +1264,11 @@ textarea.inp { height: auto; padding: 10px 12px; resize: vertical; line-height: 
 }
 .mobile-brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: none; }
 .mobile-brand img { width: 28px; height: 28px; border-radius: 7px; flex: none; }
+.mobile-brand-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mobile-brand-version {
+  font-family: var(--font-mono); font-size: 10.5px; line-height: 1; color: var(--text-faint);
+  white-space: nowrap;
+}
 .mobile-brand-name {
   font-size: 24px; line-height: 1; font-weight: 700; letter-spacing: -.025em;
   color: var(--text); white-space: nowrap;
@@ -1293,6 +1302,8 @@ textarea.inp { height: auto; padding: 10px 12px; resize: vertical; line-height: 
   .body.mobile .unlock-pane > .unlock-desk { padding: 16px; align-items: flex-start; padding-top: max(16px, env(safe-area-inset-top, 0px)); overflow-y: auto; }
   .body.mobile .home-scroll, .body.mobile .totp-scroll { padding: 14px 14px calc(20px + env(safe-area-inset-bottom, 0px)); }
   .body.mobile .home-topline { margin-bottom: 14px; gap: 8px; }
+  /* The phone header shows the version; beside the card it squeezes it. */
+  .body.mobile .home-version { display: none; }
   .body.mobile .home-card { padding: 11px 12px; gap: 10px; }
   .body.mobile .home-card-icon { width: 36px; height: 36px; }
   .body.mobile .home-section-head { margin-bottom: 8px; }

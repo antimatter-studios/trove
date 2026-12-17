@@ -217,12 +217,15 @@ function TwoFactorList({ databases, onOpenEntry, onUnlockDatabase, onCopy, copie
   );
 }
 
-function MobileHeader({ onHome, onTotp, onOpenDatabase, onSettings, onSwitcher, hasDatabases }) {
+function MobileHeader({ onHome, onTotp, onOpenDatabase, onSettings, onSwitcher, hasDatabases, version }) {
   return (
     <header className="mobile-header">
       <div className="mobile-brand">
         <img src="/favicon.svg" alt="" width="28" height="28" />
-        <span className="mobile-brand-name">Trove</span>
+        <span className="mobile-brand-text">
+          <span className="mobile-brand-name">Trove</span>
+          {version && <span className="mobile-brand-version" title={`Trove ${version}`}>{version}</span>}
+        </span>
       </div>
       <div className="mobile-header-actions">
         <button type="button" className="mobile-header-btn" aria-label="Home" title="Home" onClick={onHome}>

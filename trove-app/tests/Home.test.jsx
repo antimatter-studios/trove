@@ -171,11 +171,12 @@ describe('Home version and mobile polish', () => {
     expect(home.querySelector('.home-link')).toBeFalsy();
     expect(home.querySelector('.home-hero')).toBeFalsy();
 
-    // 2FA quick action is at the top, version at top right.
+    // 2FA quick action is at the top; on a phone the version sits under the
+    // brand in the header, not beside the card where it squeezes it.
     const scroll = home.querySelector('.home-scroll');
     expect(scroll.firstElementChild.classList.contains('home-topline')).toBe(true);
     expect(scroll.querySelector('.home-topline .totp-card')).toHaveTextContent('Two-Factor Authentication');
-    expect(scroll.querySelector('.home-version')).toHaveTextContent('0.30.0 (1)');
+    expect(header.querySelector('.mobile-brand-version')).toHaveTextContent('0.30.0 (1)');
 
     // Databases section and only one New / Open database control each.
     expect(home.querySelectorAll('.home-db-card')).toHaveLength(2);
@@ -218,6 +219,10 @@ describe('Home version and mobile polish', () => {
     expect(css).toMatch(/#root \{[^}]*overflow-x: hidden/);
     expect(css).toMatch(/\.mobile-brand img \{[^}]*width: 28px; height: 28px/);
     expect(css).toMatch(/\.mobile-brand-name \{[^}]*font-size: 24px/);
+    // Phone: the version pill beside the 2FA card is hidden (the header shows it).
+    expect(css).toMatch(/\.body\.mobile \.home-version \{ display: none; \}/);
+    // New / Open database: icon and label on one centred row, at touch height.
+    expect(css).toMatch(/\.home-bottom-actions > button \{[^}]*height: 44px;[^}]*display: inline-flex; align-items: center; justify-content: center; gap: 8px/);
     expect(css).toMatch(/\.body\.mobile \.popover,[^}]*max-width: calc\(100vw - 20px\)/);
     expect(css).toMatch(/\.body\.mobile \.list-head \.lh-title,[^}]*display: none/);
     expect(css).toMatch(/\.body\.mobile \.sync-body \{[^}]*flex-direction: column/);
