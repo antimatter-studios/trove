@@ -64,12 +64,21 @@ any tag whose commit is not contained in `main` (see below). For each release:
 2. Tag the merged commit on `main` and push it:
    `git checkout main && git pull && git tag vX.Y.Z && git push origin vX.Y.Z`.
 
-The tag fires one workflow, `release.yml`, with five jobs: `test` gates the
-release build; `build` creates CLI/daemon binaries for each platform;
-`build-desktop` creates the desktop bundles; `release` attaches the artifacts
-to a GitHub Release; and `publish-crate` publishes `trove-core vX.Y.Z` to
-crates.io via OIDC. The final two jobs depend on successful builds, so a failed
-build never reaches publication.
+The tag fires one workflow, `release.yml`. Every job runs on Linux through the
+runner gate (`<job>-gate` on `antimatter-vps-gate` -> `runner-gate pick
+linux-x64`); there are no GitHub macOS or Windows runners. `test` gates the
+release build; `build` cross-builds CLI/daemon binaries for darwin-arm64,
+darwin-x86_64, linux-x86_64 and linux-arm64 on Linux (`buildbox-apple` with
+the Darwin SDK, Zig/cargo-zigbuild and rcodesign for signing/notarization);
+`build-desktop` builds the Linux desktop bundles; `build-desktop-macos` builds
+the universal macOS `Trove.app` in `buildbox-apple`, signs/notarizes it with
+`apple-sign`/`apple-notarize`, and uploads `Trove_<version>_universal.app.zip`
+(no `.dmg`: Apple's hdiutil/DMG tooling is not available on Linux); `release`
+attaches the artifacts to a GitHub Release; and `publish-crate` publishes
+`trove-core vX.Y.Z` to crates.io via OIDC. The final jobs depend on successful
+builds, so a failed build never reaches publication. The native Windows `.zip`
+is no longer produced because MSVC/NTFS named-pipe runtime tests and NSIS need
+a Windows toolchain; CI still compile-checks `x86_64-pc-windows-gnu` on Linux.
 
 The two were separate workflows until #23 folded them together, because one
 version and one tag produce one release; splitting them meant two places to

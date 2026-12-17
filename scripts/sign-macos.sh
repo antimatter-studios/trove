@@ -21,14 +21,35 @@
 # is used; ambiguity is an error rather than a guess.
 set -euo pipefail
 
-if [[ "$(uname -s)" != "Darwin" ]]; then
-  echo "sign-macos: not macOS, nothing to do" >&2
-  exit 0
-fi
-
 if [[ $# -eq 0 ]]; then
   echo "usage: $0 <binary-or-app> [more...]" >&2
   exit 2
+fi
+
+if [[ "$(uname -s)" != "Darwin" ]]; then
+  # Linux (buildbox-apple / pipeline): sign with rcodesign instead of codesign.
+  command -v rcodesign >/dev/null || {
+    echo "sign-macos: rcodesign is not on PATH (use the buildbox-apple image)" >&2
+    exit 1
+  }
+  args=(--code-signature-flags runtime)
+  if [[ -n "${APPLE_P12_FILE:-}" ]]; then
+    [[ -f "$APPLE_P12_FILE" && -f "${APPLE_P12_PASSWORD_FILE:-}" ]] || {
+      echo "sign-macos: APPLE_P12_FILE needs APPLE_P12_PASSWORD_FILE beside it" >&2
+      exit 1
+    }
+    args+=(--for-notarization --p12-file "$APPLE_P12_FILE" --p12-password-file "$APPLE_P12_PASSWORD_FILE")
+  fi
+  for target in "$@"; do
+    if [[ ! -e "$target" ]]; then
+      echo "sign-macos: no such path: $target" >&2
+      exit 1
+    fi
+    rcodesign sign "${args[@]}" "$target"
+    rcodesign verify "$target"
+    echo "sign-macos: signed $target with rcodesign"
+  done
+  exit 0
 fi
 
 resolve_identity() {

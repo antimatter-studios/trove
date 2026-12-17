@@ -16,8 +16,10 @@ attachments}}, where path is the group names below root plus the title, joined
 with "/", and attachments maps name to lowercase hex.
 """
 
+import base64
 import json
 import sys
+import zlib
 
 import pykeepass
 from pykeepass import PyKeePass, create_database
@@ -28,7 +30,33 @@ def open_db(req):
     return PyKeePass(req["db"], password=req["password"], keyfile=req.get("keyfile"))
 
 
-def walk(group, prefix, out):
+def binaries_by_id(kp):
+    """Attachment Ref -> bytes, keyed by the actual Ref ID.
+
+    pykeepass 4.2.0's `kp.binaries` builds KDBX-3.1 pools with
+    `list.insert(int(Binary/@ID), data)`, which assumes the XML `<Binaries>`
+    children are in ascending ID order. keepassxc-cli serializes them from an
+    unordered map, so IDs can arrive out of order (e.g. 2, 0, 3, 1, 5, 4); the
+    insert then shifts/displaces bytes between attachments. Resolve each Ref by
+    its ID from the same decrypted pool instead (KDBX-4 inner-header binaries
+    are positional, so their list index already is the ID).
+    """
+    if kp.version >= (4, 0):
+        return [a.data[1:] for a in kp.payload.inner_header.binary]
+    out = {}
+    for elem in kp._xpath("/KeePassFile/Meta/Binaries/Binary"):
+        if elem.text is not None:
+            if elem.get("Compressed") == "True":
+                data = zlib.decompress(base64.b64decode(elem.text), zlib.MAX_WBITS | 32)
+            else:
+                data = base64.b64decode(elem.text)
+        else:
+            data = b""
+        out[int(elem.attrib["ID"])] = data
+    return out
+
+
+def walk(group, prefix, out, binaries):
     for e in group.entries:
         path = "/".join(prefix + [e.title or ""])
         out[path] = {
@@ -38,15 +66,19 @@ def walk(group, prefix, out):
             "notes": e.notes or "",
             "custom_fields": {k: v or "" for k, v in e.custom_properties.items()},
             "tags": sorted(e.tags or []),
-            "attachments": {a.filename: (a.binary or b"").hex() for a in e.attachments},
+            "attachments": {
+                a.filename: binaries[a.id].hex()
+                for a in e.attachments
+            },
         }
     for g in group.subgroups:
-        walk(g, prefix + [g.name], out)
+        walk(g, prefix + [g.name], out, binaries)
 
 
 def consume(req):
+    kp = open_db(req)
     out = {}
-    walk(open_db(req).root_group, [], out)
+    walk(kp.root_group, [], out, binaries_by_id(kp))
     json.dump(out, sys.stdout)
 
 

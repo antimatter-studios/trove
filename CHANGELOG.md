@@ -4,6 +4,27 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.0 — 2026-12-17
+
+**iOS UI polish.** The iPhone Home page is simplified to the Two-Factor
+Authentication card, the registered databases list with Unlock/Open actions, and
+one New database and Open database button; the redundant Home heading, mobile
+Home bar, quick-actions section and Settings card are gone, with Settings still
+available in the persistent header. The mobile header uses a larger Trove icon
+and wordmark and shows the build version at the top right. Mobile page bars
+carry each page's own title and hide duplicate content headings, and mobile
+panes, cards, modals, popovers, toasts and Database Sync layouts guard against
+horizontal overflow with `viewport-fit=cover` and `overflow-x: hidden`.
+
+**All-Linux CI and release pipeline.** Every workflow job now runs on Linux
+through the runner gate; there are no GitHub macOS or Windows runners. CI adds
+Linux cross-target checks for both Apple targets and `x86_64-pc-windows-gnu`.
+The release workflow cross-builds the macOS CLI binaries and universal desktop
+`Trove.app` on Linux, signs/notarizes them when secrets are present, and
+uploads `Trove_<version>_universal.app.zip` instead of a `.dmg`; the native
+Windows release zip and Tauri installer are no longer produced on Windows.
+TestFlight, App Store Connect config and crates.io publishing are unchanged.
+
 ## v0.31.1 — 2026-12-17
 
 **AppIcon parity for XcodeGen builds and automated App Store Connect config.**

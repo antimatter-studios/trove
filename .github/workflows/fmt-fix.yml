@@ -11,9 +11,17 @@ on:
   workflow_dispatch:
 
 jobs:
+  fmt-fix-gate:
+    name: Fmt Fix runner gate
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 fmt-fix }]
+
   fmt-fix:
     name: Fmt Fix
-    runs-on: ubuntu-latest
+    needs: fmt-fix-gate
+    runs-on: ${{ needs.fmt-fix-gate.outputs.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

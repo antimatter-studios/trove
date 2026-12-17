@@ -1,0 +1,5 @@
+# The runner label actionlint cannot know: the runner gate, which every
+# pooled job's <job>-gate runs on.
+self-hosted-runner:
+  labels:
+    - antimatter-vps-gate
