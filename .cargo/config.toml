@@ -18,3 +18,13 @@
 # This is not how the shipped binary behaves: an installed troved is not
 # launched through cargo and forwards by default.
 TROVE_SSH_FORWARD = { value = "0", force = true }
+
+# Reserve room for the code-signature load command on Mach-O binaries
+# cross-linked on Linux (cargo-zigbuild + Zig's Mach-O linker does not add the
+# placeholder that Apple's linker does); rcodesign/apple-sign otherwise fails
+# with "insufficient room to write code signature load command".
+[target.aarch64-apple-darwin]
+rustflags = ["-C", "link-arg=-Wl,-headerpad_max_install_names"]
+
+[target.x86_64-apple-darwin]
+rustflags = ["-C", "link-arg=-Wl,-headerpad_max_install_names"]
