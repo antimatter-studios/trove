@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.31.1
+The iOS XcodeGen spec names the `AppIcon` asset catalog so regenerating the project keeps Trove's app icon; otherwise unchanged from v0.31.0.
+
 ### v0.31.0
 Trove opens on a Home page listing your databases and their lock state, with quick actions and a Two-Factor Authentication view that lists TOTP codes grouped by database, with live codes, countdowns and sensitive copy. The desktop keeps its three-pane layout, while the iPhone app gains a persistent header with Home, 2FA, Databases, Open database and Settings actions.
 
@@ -453,6 +456,3 @@ Release assets carry build-provenance attestations, so the Homebrew tap can ship
 
 ### v0.26.0
 Capability settings documents: `EnvAgent.settings`, `Materialize.settings` and `GpgAgent.settings` say what `trove exec` exports, which files are written and which GPG keys are served, with folder defaults that never grant; no document means off. New `trove env-agent`, `trove materialize add`, `trove gpg-agent enable`, `trove settings`, desktop panels for all of it, Touch ID approval for items marked `confirm`, and `export="shell"` variables set by `trove unlock --export`. `--env` reads `.env.trove.yaml` (passwords under `databases:`, settings under `environment:`); the old `.env.trove` formats are refused with directions to convert. `trove exec` maps several variables per entry and runs against the unlocked daemon. SSH keys load passphrase-protected, from PuTTY `.ppk` and as P-521, and `import-ssh` bootstraps a database from `~/.ssh`. New `trove doctor`, `trove health` and `analyze --reuse/--weak/--age/--expired`; `troved --resident` with service units; entry expiry and icons.
-
-### v0.25.0
-`trove sync <OTHER>` syncs the database two ways with another copy of it, and saving no longer refuses when another writer changed the file: their changes are merged in. Attachment fixes: removing one no longer mixes up the others, and edits, deletes and `trove merge` handle them correctly. One ssh-keygen ECDSA key in 256 that failed to load now loads. The 1.0 stability promise is written down, `--json` shapes are pinned, `trove-core`'s API is settled for semver, and macOS release artifacts are notarized.

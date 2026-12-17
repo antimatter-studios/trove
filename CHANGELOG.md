@@ -4,6 +4,13 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.31.1 — 2026-12-17
+
+**AppIcon parity for XcodeGen builds; otherwise unchanged from v0.31.0.** The
+iOS XcodeGen spec now sets `ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon`, so
+regenerating the Xcode project keeps the Trove app icon; the Linux `accord`
+build already passed `--app-icon AppIcon`. No app behaviour changed.
+
 ## v0.31.0 — 2026-12-17
 
 **Home page, 2FA codes list and mobile header.** Launch now lands on Home
