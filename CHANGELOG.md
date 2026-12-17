@@ -6,10 +6,15 @@ README; the full history and the pre-1.0 development milestones live here.
 
 ## v0.31.1 — 2026-12-17
 
-**AppIcon parity for XcodeGen builds; otherwise unchanged from v0.31.0.** The
-iOS XcodeGen spec now sets `ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon`, so
-regenerating the Xcode project keeps the Trove app icon; the Linux `accord`
-build already passed `--app-icon AppIcon`. No app behaviour changed.
+**AppIcon parity for XcodeGen builds and automated App Store Connect config.**
+App behaviour is unchanged from v0.31.0. The iOS XcodeGen spec now sets
+`ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon`, so regenerating the Xcode
+project keeps the Trove app icon; the Linux `accord` build already passed
+`--app-icon AppIcon`. The release pipeline adds an `app-store-config` job after
+TestFlight upload: it verifies the pinned `asc` 0.3.0, waits for the new build
+to become VALID, and applies the committed `app-store-connect.yaml` to attach
+the latest processed build and enforce the internal beta group and tester state,
+without submitting for review or deleting data.
 
 ## v0.31.0 — 2026-12-17
 

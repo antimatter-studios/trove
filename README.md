@@ -428,7 +428,7 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
 ### v0.31.1
-The iOS XcodeGen spec names the `AppIcon` asset catalog so regenerating the project keeps Trove's app icon; otherwise unchanged from v0.31.0.
+The iOS XcodeGen spec names the `AppIcon` asset catalog so regenerating the project keeps Trove's app icon, and the release pipeline applies the committed App Store Connect configuration after each TestFlight upload; app behaviour is unchanged from v0.31.0.
 
 ### v0.31.0
 Trove opens on a Home page listing your databases and their lock state, with quick actions and a Two-Factor Authentication view that lists TOTP codes grouped by database, with live codes, countdowns and sensitive copy. The desktop keeps its three-pane layout, while the iPhone app gains a persistent header with Home, 2FA, Databases, Open database and Settings actions.
