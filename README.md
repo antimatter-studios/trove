@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.32.1
+Removing the last database from Home no longer opens the Open database modal automatically; the Home empty state stays until you open or create one. Otherwise unchanged from v0.32.0.
+
 ### v0.32.0
 The iPhone app's Home page is streamlined to the Two-Factor Authentication card, your database list with Unlock/Open actions, and New database/Open database buttons, with the build version at the top right and a larger Trove icon and title in the persistent header. Mobile pages carry their own titles and no longer overflow horizontally. Every CI and release job now runs on Linux through the runner gate, cross-building the macOS CLI and universal desktop app on Linux and dropping the native Windows release zip.
 
@@ -453,6 +456,3 @@ No changes to trove's behaviour: this release restores the scheduled fuzz run an
 
 ### v0.27.0
 Database passwords in `.env.trove.yaml` can be selected by path suffix: `homelab/docs/work.kdbx` overrides `work.kdbx` for matching paths, with the longest whole-component match winning. Existing filename keys remain compatible. SSH cryptography dependencies are updated for the `crypto-bigint` and `ctutils` timing advisories.
-
-### v0.26.1
-Release assets carry build-provenance attestations, so the Homebrew tap can ship them; otherwise v0.26.0.
