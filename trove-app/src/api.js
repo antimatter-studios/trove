@@ -187,7 +187,7 @@ export function setAgentKey(id, entryId, enabled, policy = {}) {
 
 /* ---- Build identity ---- */
 
-// build_info() -> { version, commit, dev }
+// build_info() -> { version, buildNumber, mode, commit }
 export function buildInfo() {
   return invoke('build_info');
 }

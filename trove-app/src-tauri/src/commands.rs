@@ -582,15 +582,20 @@ fn save_settings(app: &AppHandle, settings: &Settings) -> Result<(), String> {
 
 /// What build this is, for the title bar.
 ///
-/// Two parts: the version, which every build has, and an optional mode. A
-/// production build has an empty mode, so its version stands alone and nothing
-/// has to be stripped back off for display; anything else carries the mode and
-/// the commit, because "which build am I looking at" is otherwise guesswork
-/// when a dev window and an installed one look identical.
+/// The version, which every build has, plus an optional mode and build number.
+/// A production build has an empty mode, so its version stands alone; anything
+/// else carries the mode and the commit, because "which build am I looking at"
+/// is otherwise guesswork when a dev window and an installed one look identical.
+/// A release build with a build number (iOS/TestFlight) also carries it, so it
+/// displays as `0.28.1 (2)` like the uploaded build.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildInfo {
     pub version: String,
+    /// Empty unless the build environment sets `BUILD_NUMBER` (the iOS release
+    /// build script sets it, matching CFBundleVersion). Desktop/dev builds
+    /// leave it empty and omit the parenthetical.
+    pub build_number: String,
     /// Empty in production; otherwise "dev", "rc", "nightly"… Set at compile
     /// time from `TROVE_BUILD_MODE`.
     pub mode: String,
@@ -603,6 +608,7 @@ pub struct BuildInfo {
 pub fn build_info() -> BuildInfo {
     BuildInfo {
         version: env!("CARGO_PKG_VERSION").to_string(),
+        build_number: env!("TROVE_BUILD_NUMBER").to_string(),
         mode: env!("TROVE_BUILD_MODE").to_string(),
         commit: env!("TROVE_DESKTOP_GIT").to_string(),
     }
@@ -3202,6 +3208,15 @@ pub async fn set_agent_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_info_serializes_the_build_number_field() {
+        let info = serde_json::to_value(build_info()).unwrap();
+        assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(info["buildNumber"], env!("TROVE_BUILD_NUMBER"));
+        assert_eq!(info["mode"], env!("TROVE_BUILD_MODE"));
+        assert_eq!(info["commit"], env!("TROVE_DESKTOP_GIT"));
+    }
 
     #[test]
     fn old_recent_entries_without_cached_database_uuid_still_load() {

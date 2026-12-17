@@ -21,7 +21,9 @@
 #   APP_VERSION    CFBundleShortVersionString (default: tauri.conf.json's version;
 #                  a release passes its tag's version)
 #   BUILD_NUMBER   CFBundleVersion (default: 1; a release passes App Store
-#                  Connect's highest build number plus one)
+#                  Connect's highest build number plus one). The same value is
+#                  inherited by cargo's build.rs and shown in the app's build
+#                  label as "version (build number)".
 #   OUT            output folder (default: trove-app/build/ios/<platform>)
 set -euo pipefail
 

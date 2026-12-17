@@ -18,6 +18,17 @@ fn main() {
     println!("cargo:rustc-env=TROVE_BUILD_MODE={mode}");
     println!("cargo:rerun-if-env-changed=TROVE_BUILD_MODE");
 
+    // BUILD NUMBER is optional and comes from the build environment (the iOS
+    // build script passes BUILD_NUMBER, the same value it stamps into
+    // CFBundleVersion). Desktop and dev builds leave it unset, so the app drops
+    // the parenthetical instead of inventing a number.
+    let build_number = std::env::var("BUILD_NUMBER")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    println!("cargo:rustc-env=TROVE_BUILD_NUMBER={build_number}");
+    println!("cargo:rerun-if-env-changed=BUILD_NUMBER");
+
     // COMMIT identifies which build it is, and is only meaningful alongside a
     // mode — a released version is identified by its version number. Empty
     // outside a git checkout, so a source tarball still builds.

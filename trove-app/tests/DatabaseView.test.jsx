@@ -84,7 +84,7 @@ async function browse(c, parent, leaf) {
 }
 
 beforeEach(() => {
-  api.buildInfo.mockResolvedValue({ version: '0.8.0', mode: 'dev', commit: 'abc12345' });
+  api.buildInfo.mockResolvedValue({ version: '0.8.0', buildNumber: '', mode: 'dev', commit: 'abc12345' });
   api.getSettings.mockResolvedValue({ systemAgent: false, systemAgentLifetime: 900, systemAgentConfirm: false, materialize: false });
   api.setSettings.mockResolvedValue(undefined);
   // Nothing has touched the file unless a test says so.
