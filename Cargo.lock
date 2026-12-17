@@ -2612,7 +2612,7 @@ dependencies = [
 
 [[package]]
 name = "trove-cli"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2639,7 +2639,7 @@ dependencies = [
 
 [[package]]
 name = "trove-core"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "base32",
  "chrono",
@@ -2657,7 +2657,7 @@ dependencies = [
 
 [[package]]
 name = "troved"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "aes",
  "aes-kw",
