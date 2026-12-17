@@ -5,6 +5,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { listen } from '@tauri-apps/api/event';
 import { Switch } from './overlays.jsx';
 import { splitRecycleBin } from './tree.js';
+import { useTotp, formatTotpCode } from './totp.js';
 import { visibleRows } from './dnd.js';
 // Trove — helpers + three-pane views
 
@@ -89,7 +90,7 @@ function TreeNode({ node, depth, open, setOpen, selected, onSelect, onEditTags, 
 /// How long a carried item has to rest on a closed folder before it opens.
 const HOVER_OPEN_MS = 1000;
 
-function Sidebar({ tree, selectedGroup, onSelectGroup, onEditGroupTags, database, onSwitcher, onEditMetadata, onSync, syncSelected, onNew, onDataLock, idleLabel, drag, onDragStart }) {
+function Sidebar({ tree, selectedGroup, onSelectGroup, onEditGroupTags, database, onSwitcher, onEditMetadata, onSync, syncSelected, onNew, onDataLock, idleLabel, drag, onDragStart, onHome, onTotp, homeSelected, totpSelected }) {
   const [open, setOpenState] = React.useState({ __root: true, inpace: true, personal: true, infra: false });
   const setOpen = (p) => setOpenState((o) => ({ ...o, [p]: !o[p] }));
   // The bin is not a folder you file things in; it is pinned apart below.
@@ -156,7 +157,11 @@ function Sidebar({ tree, selectedGroup, onSelectGroup, onEditGroupTags, database
           <Icon name="chevronDown" size={15} className="vchev" />
         </button>
 
-        {onSync && <button className={'sb-sync' + (syncSelected ? ' selected' : '')} onClick={onSync} aria-pressed={!!syncSelected}><Icon name="link" size={16} />Database Sync</button>}
+        <div className="sb-nav">
+          <button className={"sb-nav-btn" + (homeSelected ? " sel" : "")} onClick={onHome}><Icon name="home" size={16} />Home</button>
+          <button className={"sb-nav-btn" + (totpSelected ? " sel" : "")} onClick={onTotp}><Icon name="shield" size={16} />Two-Factor Authentication</button>
+        </div>
+        {onSync && !database.locked && <button className={'sb-sync' + (syncSelected ? ' selected' : '')} onClick={onSync} aria-pressed={!!syncSelected}><Icon name="link" size={16} />Database Sync</button>}
         <div className="sb-label">Groups</div>
         {folders.map((n) => (
           <TreeNode key={n.path} node={n} depth={0} open={open} setOpen={setOpen} selected={selectedGroup} onSelect={onSelectGroup} onEditTags={onEditGroupTags} dnd={dnd} onDragStart={onDragStart} />
@@ -179,12 +184,16 @@ function Sidebar({ tree, selectedGroup, onSelectGroup, onEditGroupTags, database
             <Icon name="lock" size={15} /> Data lock
           </button>
         )}
-        <button className="btn-lock" onClick={onEditMetadata}>
-          <Icon name="gear" size={15} /> Database metadata
-        </button>
-        <button className="btn-accent" onClick={onNew}>
-          <Icon name="plus" size={16} />Create item
-        </button>
+        {!database.locked && (
+          <button className="btn-lock" onClick={onEditMetadata}>
+            <Icon name="gear" size={15} /> Database metadata
+          </button>
+        )}
+        {!database.locked && (
+          <button className="btn-accent" onClick={onNew}>
+            <Icon name="plus" size={16} />Create item
+          </button>
+        )}
       </div>
       <div className="sb-foot">
         <Icon name="lock" size={13} />
@@ -307,53 +316,9 @@ function Field({ k, value, displayValue = value, secret, revealed, onReveal, lin
 }
 
 function TotpField({ databaseId, entryId, onCopy, copiedKey }) {
-  const [current, setCurrent] = React.useState(null);
-  const [message, setMessage] = React.useState("Loading…");
-
-  React.useEffect(() => {
-    let active = true;
-    let timer;
-
-    async function refresh() {
-      try {
-        const result = await api.getTotp(databaseId, entryId);
-        if (!active) return;
-        if (!result) {
-          setMessage("Code unavailable");
-          return;
-        }
-
-        const { code, period, validForSecs } = result;
-        const periodMs = period * 1000;
-        // The backend reports whole seconds, and TOTP windows align to the Unix epoch.
-        // Snap to the boundary so an IPC reply crossing it cannot extend an old code.
-        const expiresAt = Math.floor((Date.now() + validForSecs * 1000) / periodMs) * periodMs;
-        function tick() {
-          const remaining = expiresAt - Date.now();
-          if (remaining <= 0) {
-            setCurrent(null);
-            timer = setTimeout(refresh, 0);
-            return;
-          }
-          setCurrent({ code, period, expiresAt, secondsLeft: Math.ceil(remaining / 1000) });
-          timer = setTimeout(tick, remaining % 1000 || 1000);
-        }
-        tick();
-      } catch {
-        if (active) setMessage("Code unavailable");
-      }
-    }
-
-    refresh();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [databaseId, entryId]);
-
+  const { current, message } = useTotp(databaseId, entryId);
   const code = current?.code ?? "";
-  const midpoint = Math.floor(code.length / 2);
-  const formatted = /^\d{6,}$/.test(code) ? code.slice(0, midpoint) + " " + code.slice(midpoint) : code;
+  const formatted = formatTotpCode(code);
   return (
     <Field
       k="One-time code" value={code} displayValue={formatted || message}

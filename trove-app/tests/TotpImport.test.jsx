@@ -67,8 +67,18 @@ const ENTRY = {
 const DATABASE = { id: 'v1', name: 'Personal', file: 'personal.kdbx', path: '/db/personal.kdbx', locked: false };
 const DETAIL = { notes: '', fields: [], password: 'secret', hasTotp: false };
 
+async function openDatabase(c) {
+  const card = await waitFor(() => {
+    const el = c.querySelector('.home-db-card');
+    if (!el) throw new Error('no home database card yet');
+    return el;
+  });
+  fireEvent.click(card.querySelector('.home-db-action'));
+}
+
 async function mountApp() {
-  render(<App />);
+  const { container } = render(<App />);
+  await openDatabase(container);
   await screen.findByRole('button', { name: 'Add 2FA' });
 }
 
@@ -129,7 +139,8 @@ describe('Add 2FA import', () => {
     api.decodeTotpQr.mockResolvedValue(PREVIEW);
     api.setEntryTotp.mockRejectedValue(new Error('database is read only'));
 
-    render(<App />);
+    const { container } = render(<App />);
+    await openDatabase(container);
     fireEvent.click(await screen.findByRole('button', { name: 'Add 2FA' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add 2FA' });
     fireEvent.click(within(dialog).getByRole('button', { name: /Browse QR image/ }));
@@ -157,7 +168,8 @@ describe('Add 2FA import', () => {
     openDialog.mockResolvedValue('/tmp/shots/blank.png');
     api.decodeTotpQr.mockRejectedValue(new Error('No QR code found in the image'));
 
-    render(<App />);
+    const { container } = render(<App />);
+    await openDatabase(container);
     fireEvent.click(await screen.findByRole('button', { name: 'Add 2FA' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add 2FA' });
     fireEvent.click(within(dialog).getByRole('button', { name: /Browse QR image/ }));

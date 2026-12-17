@@ -44,6 +44,16 @@ beforeEach(() => {
   });
 });
 
+async function openDatabaseFromHome(container) {
+  const card = await waitFor(() => {
+    const el = container.querySelector('.home-db-card');
+    if (!el) throw new Error('no home database card yet');
+    return el;
+  });
+  fireEvent.click(card.querySelector('.home-db-action'));
+  await waitFor(() => expect(container.querySelector('.body .pane.sidebar')).toBeTruthy());
+}
+
 async function openSwitcher(container) {
   await waitFor(() => expect(container.querySelector('.database-option')).toBeNull());
   await waitFor(() => expect(container.querySelector('.sb-database, .vc-change')).toBeTruthy());
@@ -54,6 +64,7 @@ async function openSwitcher(container) {
 describe('database actions through the native API', () => {
   it('saves a non-active database and refreshes that database without switching', async () => {
     const { container } = render(<App />);
+    await openDatabaseFromHome(container);
     await screen.findByRole('button', { name: 'Entry history' });
     await openSwitcher(container);
     fireEvent.click(screen.getByRole('button', { name: 'Save database /remote/same.kdbx' }));
@@ -65,6 +76,7 @@ describe('database actions through the native API', () => {
 
   it('removes an inactive database without switching the active one', async () => {
     const { container } = render(<App />);
+    await openDatabaseFromHome(container);
     await screen.findByRole('button', { name: 'Entry history' });
     await openSwitcher(container);
     fireEvent.click(screen.getByRole('button', { name: 'Remove database /remote/same.kdbx' }));
@@ -76,6 +88,7 @@ describe('database actions through the native API', () => {
 
   it('removes the active database and switches to another unlocked database', async () => {
     const { container } = render(<App />);
+    await openDatabaseFromHome(container);
     await screen.findByRole('button', { name: 'Entry history' });
     await openSwitcher(container);
     fireEvent.click(screen.getByRole('button', { name: 'Remove database /local/same.kdbx' }));
@@ -97,6 +110,7 @@ describe('database actions through the native API', () => {
   it('keeps a database registered and visible when removal fails', async () => {
     removeError = 'cannot write registered databases';
     const { container } = render(<App />);
+    await openDatabaseFromHome(container);
     await screen.findByRole('button', { name: 'Entry history' });
     await openSwitcher(container);
     fireEvent.click(screen.getByRole('button', { name: 'Remove database /local/same.kdbx' }));
@@ -109,6 +123,7 @@ describe('database actions through the native API', () => {
   it('reports native save failure without showing success', async () => {
     saveError = 'database is read only';
     const { container } = render(<App />);
+    await openDatabaseFromHome(container);
     await screen.findByRole('button', { name: 'Entry history' });
     await openSwitcher(container);
     fireEvent.click(screen.getByRole('button', { name: 'Save database /local/same.kdbx' }));
@@ -118,6 +133,7 @@ describe('database actions through the native API', () => {
 
   it('distinguishes a successful save from a later refresh failure', async () => {
     const { container } = render(<App />);
+    await openDatabaseFromHome(container);
     await screen.findByRole('button', { name: 'Entry history' });
     await openSwitcher(container);
     refreshError = true;

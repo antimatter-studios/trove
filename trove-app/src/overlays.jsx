@@ -1012,7 +1012,7 @@ function SetRow({ title, desc, sub, off, children }) {
   );
 }
 
-function SettingsModal({ settings, onChange, onClose }) {
+function SettingsModal({ settings, onChange, onClose, theme = "dark", onTheme }) {
   const set = (patch) => onChange({ ...settings, ...patch });
   const agent = settings.systemAgent;
   return (
@@ -1052,6 +1052,18 @@ function SettingsModal({ settings, onChange, onClose }) {
                        onChange={(e) => set({ systemAgentLifetime: Math.max(0, Number(e.target.value) || 0) })} />
                 <span className="unit">sec</span>
               </span>
+            </SetRow>
+          </div>
+
+          <div className="set-group">
+            <div className="set-group-head"><div className="sgt">Appearance</div></div>
+            <SetRow
+              title="Theme"
+              desc="Choose the light or dark appearance. On phones this lives here rather than in the header.">
+              <div className="seg" style={{ marginTop: 0 }} role="group" aria-label="Theme">
+                <button type="button" className={theme === "dark" ? "on" : ""} aria-pressed={theme === "dark"} onClick={() => onTheme && onTheme("dark")}><Icon name="moon" size={15} />Dark</button>
+                <button type="button" className={theme === "light" ? "on" : ""} aria-pressed={theme === "light"} onClick={() => onTheme && onTheme("light")}><Icon name="sun" size={15} />Light</button>
+              </div>
             </SetRow>
           </div>
 

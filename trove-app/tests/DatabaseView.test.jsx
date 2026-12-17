@@ -71,6 +71,12 @@ const OPEN_DATABASE = { id: 'v1', name: 'Personal', file: 'personal.kdbx', path:
 async function mountUnlocked() {
   const utils = render(<App />);
   const c = utils.container;
+  const card = await waitFor(() => {
+    const el = c.querySelector('.home-db-card');
+    if (!el) throw new Error('no home database card yet');
+    return el;
+  });
+  fireEvent.click(card.querySelector('.home-db-action'));
   await waitFor(() => expect(c.querySelectorAll('.list .erow').length).toBe(1));
   expect(c.querySelector('.list .erow .etitle-txt').textContent).toBe('postgres');
   return c;

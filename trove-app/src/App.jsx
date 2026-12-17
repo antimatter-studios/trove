@@ -5,6 +5,7 @@ import { Icon } from './icons.jsx';
 import { buildTree, resolveEntryPath, isVisibleIn, recycleBinPath } from './tree.js';
 import * as api from './api.js';
 import { Sidebar, EntryList, Detail } from './views.jsx';
+import { Home, TwoFactorList, MobileHeader } from './home.jsx';
 import { DatabaseSync, EntryHistoryModal } from './DatabaseSync.jsx';
 import { useDragController, DragGhost, rowAt, overList } from './drag.jsx';
 import { dropZone, indexTree, resolveGroupDrop, resolveEntryDrop } from './dnd.js';
@@ -119,8 +120,10 @@ function App() {
   // databases: each is a DatabaseDto (id/name/file/path/locked) + per-database view state.
   const [databases, setDatabases] = useState([]);
   const [activeId, setActiveId] = useState(null);
-  // Set once at startup for the database that should offer its biometric prompt
-  // on app open; cleared after the one attempt so a cancel never loops.
+  // The center pane starts on Home rather than opening/unlocking a database.
+  const [centerView, setCenterView] = useState("home");
+  // Set only when the user explicitly opens/unlocks a database, so the unlock
+  // screen can offer its biometric prompt once; cleared after that attempt.
   const [autoUnlockId, setAutoUnlockId] = useState(null);
   const databaseStateRef = useRef({ databases, activeId });
   databaseStateRef.current = { databases, activeId };
@@ -136,7 +139,8 @@ function App() {
   const setQuery = (q) => patch({ query: q });
 
   const isMobile = useIsMobile();
-  const [mobilePane, setMobilePane] = useState("list");
+  // Phone layout also lands on Home as its default single pane.
+  const [mobilePane, setMobilePane] = useState("home");
 
   const [theme, setTheme] = useState(() => { try { return localStorage.getItem("trove.theme") || "dark"; } catch (e) { return "dark"; } });
   const [accent, setAccent] = useState(() => { try { return localStorage.getItem("trove.accent") || "brass"; } catch (e) { return "brass"; } });
@@ -259,7 +263,8 @@ function App() {
       const mapped = (vs || []).map(withViewState);
       setDatabases(mapped);
       if (!mapped.length) {
-        setOpenDatabase(true);
+        // Land on Home with its empty state; do not immediately prompt.
+        setActiveId(null);
         return;
       }
       let lastId = null;
@@ -267,11 +272,9 @@ function App() {
       const saved = lastId ? mapped.find((v) => v.id === lastId) : null;
       const chosen = saved || mapped[0];
       setActiveId(chosen.id);
-      // Last-opened database, or the only one registered when there is no
-      // remembering id yet. Whether it actually has a stored password is asked
-      // by Unlock before prompting.
-      const auto = saved || (mapped.length === 1 ? mapped[0] : null);
-      if (auto) setAutoUnlockId(auto.id);
+      // No automatic launch prompt/auto-open: Home is the landing view and
+      // biometric unlock is only offered when the user opens a database.
+      setAutoUnlockId(null);
     }).catch(() => {});
   }, []);
 
@@ -332,17 +335,27 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selId, activeId, database.locked, database.id, selected?.modified]);
 
-  // ---- lazily load entries for an unlocked-but-not-yet-loaded database ----
+  // ---- lazily load entries for unlocked-but-not-yet-loaded databases ----
+  // Load every unlocked database, not only the active one: Home and the 2FA
+  // list need each open database's entry list (with hasTotp) available.
   useEffect(() => {
-    const v = databases.find((x) => x.id === activeId);
-    if (!v || v.locked || v.loaded) return;
+    const pending = databases.filter((v) => !v.locked && !v.loaded);
+    if (!pending.length) return undefined;
     let cancelled = false;
-    Promise.all([api.listEntries(v.id), api.listGroups(v.id)]).then(([list, groups]) => {
+    Promise.all(pending.map((v) =>
+      Promise.all([api.listEntries(v.id), api.listGroups(v.id)])
+        .then(([list, groups]) => ({ id: v.id, list, groups }))
+        .catch(() => null)
+    )).then((results) => {
       if (cancelled) return;
-      const firstEntry = list.find((entry) => entry.id === v.selId) || list[0];
-      setDatabases((vs) => vs.map((x) => x.id === v.id
-        ? { ...x, entries: list, groups, loaded: true, group: firstEntry?.groupPath || "__root", selId: firstEntry?.id || null }
-        : x));
+      const loaded = results.filter(Boolean);
+      if (!loaded.length) return;
+      setDatabases((vs) => vs.map((x) => {
+        const hit = loaded.find((r) => r.id === x.id);
+        if (!hit || x.loaded) return x;
+        const firstEntry = hit.list.find((entry) => entry.id === x.selId) || hit.list[0];
+        return { ...x, entries: hit.list, groups: hit.groups, loaded: true, group: firstEntry?.groupPath || "__root", selId: firstEntry?.id || null };
+      }));
     }).catch(() => {});
     return () => { cancelled = true; };
   }, [activeId, databases]);
@@ -404,7 +417,14 @@ function App() {
     setActiveId(dto.id);
     setOpenDatabase(false);
     setSyncOpen(false);
-    setMobilePane("list");
+    if (dto.locked) {
+      setCenterView("unlock");
+      setMobilePane("unlock");
+      setAutoUnlockId(dto.id);
+    } else {
+      setCenterView("database");
+      setMobilePane("list");
+    }
     flashPlain("Opened " + dto.file + (dto.locked ? " — locked" : ""));
   };
   openPathRef.current = openDatabasePath;
@@ -494,7 +514,11 @@ function App() {
     const id = activeId;
     await lockOne(id, true);
     const next = databases.find((v) => v.id !== id && !v.locked);
-    if (next) setActiveId(next.id);
+    if (next) {
+      setActiveId(next.id);
+      setCenterView("database");
+      setMobilePane("list");
+    }
   }, [activeId, databases, lockOne, stopClip]);
 
   // App lock: the whole app steps away, so every open database hides. Nothing is
@@ -529,14 +553,63 @@ function App() {
     ]);
     const firstEntry = list[0];
     patch({ locked: false, troveUuid: metadata?.troveUuid || null, entries: list, groups, loaded: true, group: firstEntry?.groupPath || "__root", selId: firstEntry?.id || null });
-    if (isMobile) setMobilePane("list");
+    setAutoUnlockId(null);
+    setCenterView("database");
+    setMobilePane("list");
+  };
+  const openDatabaseFromHome = (target) => {
+    if (!target) return;
+    setActiveId(target.id);
+    setOpenDatabase(false); setSwitcher(false); setSyncOpen(false); setHistoryEntry(null);
+    setPalette(false); setForm(null); setTotpImport(null); setDel(null); setRevealed(false);
+    if (target.locked) {
+      setCenterView("unlock");
+      setMobilePane("unlock");
+      setAutoUnlockId(target.id);
+    } else {
+      setCenterView("database");
+      setMobilePane("list");
+      setAutoUnlockId(null);
+    }
   };
   const switchDatabase = (id) => {
+    const target = databaseStateRef.current.databases.find((v) => v.id === id);
     setActiveId(id); setSwitcher(false);
-    setMobilePane("list");
+    if (!target || target.locked) {
+      setCenterView("unlock");
+      setMobilePane("unlock");
+      setAutoUnlockId(target ? id : null);
+    } else {
+      setCenterView("database");
+      setMobilePane("list");
+      setAutoUnlockId(null);
+    }
     setSyncOpen(false); setHistoryEntry(null);
     setPalette(false); setForm(null); setTotpImport(null); setDel(null); setRevealed(false);
   };
+  const goHome = () => {
+    setSyncOpen(false); setHistoryEntry(null);
+    setPalette(false); setForm(null); setTotpImport(null); setDel(null);
+    setCenterView("home");
+    setMobilePane("home");
+  };
+  const openTotpList = () => {
+    setSyncOpen(false); setHistoryEntry(null);
+    setPalette(false); setForm(null); setTotpImport(null); setDel(null);
+    setCenterView("totp");
+    setMobilePane("totp");
+  };
+  const openTotpEntry = (databaseId, entry) => {
+    setActiveId(databaseId);
+    setSyncOpen(false);
+    setCenterView("database");
+    setMobilePane("detail");
+    setDatabases((vs) => vs.map((x) => x.id === databaseId
+      ? { ...x, selId: entry.id, group: entry.groupPath || "__root" }
+      : x));
+  };
+  const openDatabasePicker = () => { setOpenDatabase(true); };
+  const newDatabaseFromHome = () => { newDatabase(); };
   const revisionRefreshed = async (id = database.id) => {
     const [entries, groups] = await Promise.all([api.listEntries(id), api.listGroups(id)]);
     setDatabases((current) => current.map((item) => item.id === id ? { ...item, entries, groups } : item));
@@ -572,7 +645,7 @@ function App() {
       }
     }
     if (!remaining.length) {
-      setSwitcher(false); setOpenDatabase(true);
+      setSwitcher(false); setCenterView("home"); setMobilePane("home"); setOpenDatabase(true);
     }
     flashPlain("Removed from Trove; file kept: " + (removed?.path || removed?.file || id));
   };
@@ -593,6 +666,9 @@ function App() {
     const dto = await api.createDatabase(path, password);
     setDatabases((vs) => vs.some((v) => v.id === dto.id) ? vs : [...vs, withViewState(dto)]);
     setActiveId(dto.id);
+    setCenterView("database");
+    setMobilePane("list");
+    setAutoUnlockId(null);
     setNewDatabasePath(null);
     setOpenDatabase(false);
     flashPlain("Created " + dto.file);
@@ -797,6 +873,8 @@ function App() {
   }, [hasUnlockedDatabase, appLock, settings]);
 
   const paletteActions = [
+    { label: "Home", icon: "home", run: goHome },
+    { label: "Two-Factor Authentication", icon: "shield", run: openTotpList },
     { label: "New entry", icon: "plus", kbd: "⌘N", run: openNew },
     { label: "Copy password", icon: "key", kbd: "⌘C", run: () => copy(null, null, "password") },
     { label: "Data lock — remove keys + files", icon: "lock", kbd: "⌘L", run: dataLock },
@@ -930,70 +1008,154 @@ function App() {
           </div>
         </div>
 
+        {/* Phone: a persistent Header carries the brand and cross-app actions. */}
+        {isMobile && (
+          <MobileHeader
+            hasDatabases={databases.length > 0}
+            onHome={goHome}
+            onTotp={openTotpList}
+            onOpenDatabase={() => setOpenDatabase(true)}
+            onSettings={openSettings}
+            onSwitcher={() => setSwitcher(true)}
+          />
+        )}
+
         {/* Phone: one pane at a time with a compact navigation bar. */}
-        {isMobile && !locked && (
+        {isMobile && (
           <div className="mobile-bar">
-            {syncOpen ? (
+            {centerView === "home" && !syncOpen ? (
+              <span className="mobile-title">Home</span>
+            ) : centerView === "totp" && !syncOpen ? (
+              <>
+                <button className="mobile-back" onClick={goHome} aria-label="Back to home"><Icon name="chevron" size={16} className="back-chev" /> Home</button>
+                <span className="mobile-title">Two-Factor Authentication</span>
+              </>
+            ) : centerView === "unlock" || locked ? (
+              <>
+                <button className="mobile-back" onClick={goHome} aria-label="Back to home"><Icon name="chevron" size={16} className="back-chev" /> Home</button>
+                <span className="mobile-title">Unlock {database.name}</span>
+              </>
+            ) : syncOpen ? (
               <>
                 <button className="mobile-back" onClick={() => setSyncOpen(false)} aria-label="Back to entries"><Icon name="chevron" size={16} className="back-chev" /> Entries</button>
                 <span className="mobile-title">Database Sync</span>
+                <button className="mobile-home" onClick={goHome} aria-label="Home"><Icon name="home" size={17} /></button>
               </>
             ) : mobilePane === "groups" ? (
               <>
                 <span className="mobile-title">Folders</span>
                 <button className="mobile-action" onClick={() => setMobilePane("list")}>Done</button>
+                <button className="mobile-home" onClick={goHome} aria-label="Home"><Icon name="home" size={17} /></button>
               </>
             ) : mobilePane === "detail" ? (
               <>
                 <button className="mobile-back" onClick={() => setMobilePane("list")} aria-label="Back to entries"><Icon name="chevron" size={16} className="back-chev" /> Entries</button>
                 <span className="mobile-title">{selected ? selected.title : groupTitle}</span>
+                <button className="mobile-home" onClick={goHome} aria-label="Home"><Icon name="home" size={17} /></button>
               </>
             ) : (
               <>
                 <button className="mobile-back" onClick={() => setMobilePane("groups")} aria-label="Show folders"><Icon name="folder" size={16} /> {groupTitle}</button>
                 <span className="mobile-count">{filtered.length}</span>
+                <button className="mobile-home" onClick={goHome} aria-label="Home"><Icon name="home" size={17} /></button>
               </>
             )}
           </div>
         )}
 
         {/* body */}
-        {locked ? (
-          <Unlock database={database} onUnlock={unlock} onReady={unlockReady} onChange={() => setSwitcher(true)} onTouchId={touchIdUnlock} onRemember={touchIdRemember} autoUnlock={autoUnlockId === database.id} onAutoUnlock={clearAutoUnlock} />
-        ) : (
-          <div className={"body" + (isMobile ? " mobile" : "")} data-pane={isMobile ? (syncOpen ? "sync" : mobilePane) : undefined} style={{ "--sidebar-w": sidebarW + "px", "--list-w": listW + "px" }}>
-            <Sidebar tree={tree} selectedGroup={syncOpen ? null : group} onSelectGroup={(g) => { setGroup(g); if (isMobile) setMobilePane("list"); }} onEditGroupTags={setGroupEditor} drag={syncOpen ? null : drag} onDragStart={syncOpen ? undefined : startDrag} database={database} onSwitcher={() => setSwitcher(true)} onEditMetadata={() => setMetadataOpen(true)} onSync={() => setSyncOpen(true)} syncSelected={syncOpen} onNew={openNew} onDataLock={dataLock} idleLabel={idleLabel} />
-            <ResizeHandle
-              label="Resize sidebar"
-              onDelta={(inc) => setSidebarW((w) => clampW(w + inc, SIDEBAR_MIN, SIDEBAR_MAX))}
-              onReset={() => setSidebarW(DEFAULT_SIDEBAR_W)}
-            />
-            {syncOpen ? <DatabaseSync key={database.id} database={database} databases={databases} onSaved={revisionSaved} onRefreshed={revisionRefreshed} appActions={appActions} /> : <><EntryList
-              entries={filtered} selectedId={selId} onSelect={(id) => { setSelId(id); if (isMobile) setMobilePane("detail"); }}
-              title={groupTitle} subtitle={groupSub} sort={sort} onCycleSort={cycleSort}
-              query={query} onQuery={setQuery} searchRef={searchRef} databaseName={database.name}
-              drag={drag} onDragStart={startDrag}
-            />
-            <ResizeHandle
-              label="Resize entry list"
-              onDelta={(inc) => setListW((w) => clampW(w + inc, LIST_MIN, LIST_MAX))}
-              onReset={() => setListW(DEFAULT_LIST_W)}
-            />
-            <Detail
-              databaseId={database.id}
-              appActions={appActions}
-              entry={selected} notes={detail.notes} fields={detail.fields} password={detail.password}
-              onCopy={copy} copiedKey={copiedKey}
-              onEdit={openEdit} onDelete={(e) => setDel(e)} onToggleFav={toggleFav}
-              onSaveAttribute={saveCustomAttribute} onDeleteAttribute={deleteCustomAttribute}
-              onAddTotp={(e) => setTotpImport(e)}
-              revealed={revealed} onToggleReveal={() => setRevealed((r) => !r)}
-              onToggleAgentKey={toggleAgentKey}
-              onHistory={setHistoryEntry}
-            />
-            </>}
-          </div>
-        )}
+        <div className={"body" + (isMobile ? " mobile" : "")} data-pane={isMobile ? (syncOpen ? "sync" : (centerView === "home" || centerView === "totp" || centerView === "unlock" ? centerView : mobilePane)) : undefined} style={{ "--sidebar-w": sidebarW + "px", "--list-w": listW + "px" }}>
+          <Sidebar
+            tree={tree} selectedGroup={syncOpen ? null : group}
+            onSelectGroup={(g) => { setSyncOpen(false); setGroup(g); setCenterView("database"); if (isMobile) setMobilePane("list"); }}
+            onEditGroupTags={setGroupEditor} drag={syncOpen ? null : drag} onDragStart={syncOpen ? undefined : startDrag}
+            database={database} onSwitcher={() => setSwitcher(true)} onEditMetadata={() => setMetadataOpen(true)}
+            onSync={() => { setCenterView("database"); setSyncOpen(true); if (isMobile) setMobilePane("sync"); }} syncSelected={syncOpen}
+            onNew={() => { setCenterView("database"); openNew(); }} onDataLock={dataLock} idleLabel={idleLabel}
+            onHome={goHome} onTotp={openTotpList} homeSelected={!syncOpen && centerView === "home"} totpSelected={!syncOpen && centerView === "totp"}
+          />
+          <ResizeHandle
+            label="Resize sidebar"
+            onDelta={(inc) => setSidebarW((w) => clampW(w + inc, SIDEBAR_MIN, SIDEBAR_MAX))}
+            onReset={() => setSidebarW(DEFAULT_SIDEBAR_W)}
+          />
+          {centerView === "home" ? (
+            <>
+              <Home
+                databases={databases}
+                onOpenDatabase={(db) => openDatabaseFromHome(db)}
+                onUnlockDatabase={(db) => openDatabaseFromHome(db)}
+                onOpenTotp={openTotpList}
+                onOpenDatabasePicker={openDatabasePicker}
+                onNewDatabase={newDatabaseFromHome}
+                onSettings={openSettings}
+              />
+              <ResizeHandle
+                label="Resize detail"
+                onDelta={(inc) => setListW((w) => clampW(w + inc, LIST_MIN, LIST_MAX))}
+                onReset={() => setListW(DEFAULT_LIST_W)}
+              />
+              <Detail databaseId={null} appActions={appActions} entry={null} notes="" fields={[]} password="" onCopy={() => {}} copiedKey={null} />
+            </>
+          ) : centerView === "totp" ? (
+            <>
+              <TwoFactorList
+                databases={databases}
+                onOpenEntry={openTotpEntry}
+                onUnlockDatabase={(db) => openDatabaseFromHome(db)}
+                onCopy={copy}
+                copiedKey={copiedKey}
+                onOpenDatabase={openDatabasePicker}
+              />
+              <ResizeHandle
+                label="Resize detail"
+                onDelta={(inc) => setListW((w) => clampW(w + inc, LIST_MIN, LIST_MAX))}
+                onReset={() => setListW(DEFAULT_LIST_W)}
+              />
+              <Detail databaseId={null} appActions={appActions} entry={null} notes="" fields={[]} password="" onCopy={() => {}} copiedKey={null} />
+            </>
+          ) : centerView === "unlock" || database.locked ? (
+            <>
+              <div className="pane unlock-pane">
+                <Unlock key={database.id} database={database} onUnlock={unlock} onReady={unlockReady} onChange={() => setSwitcher(true)} onTouchId={touchIdUnlock} onRemember={touchIdRemember} autoUnlock={autoUnlockId === database.id} onAutoUnlock={clearAutoUnlock} />
+              </div>
+              <ResizeHandle
+                label="Resize detail"
+                onDelta={(inc) => setListW((w) => clampW(w + inc, LIST_MIN, LIST_MAX))}
+                onReset={() => setListW(DEFAULT_LIST_W)}
+              />
+              <Detail databaseId={null} appActions={appActions} entry={null} notes="" fields={[]} password="" onCopy={() => {}} copiedKey={null} />
+            </>
+          ) : syncOpen ? (
+            <DatabaseSync key={database.id} database={database} databases={databases} onSaved={revisionSaved} onRefreshed={revisionRefreshed} appActions={appActions} />
+          ) : (
+            <>
+              <EntryList
+                entries={filtered} selectedId={selId} onSelect={(id) => { setSelId(id); if (isMobile) setMobilePane("detail"); }}
+                title={groupTitle} subtitle={groupSub} sort={sort} onCycleSort={cycleSort}
+                query={query} onQuery={setQuery} searchRef={searchRef} databaseName={database.name}
+                drag={drag} onDragStart={startDrag}
+              />
+              <ResizeHandle
+                label="Resize entry list"
+                onDelta={(inc) => setListW((w) => clampW(w + inc, LIST_MIN, LIST_MAX))}
+                onReset={() => setListW(DEFAULT_LIST_W)}
+              />
+              <Detail
+                databaseId={database.id}
+                appActions={appActions}
+                entry={selected} notes={detail.notes} fields={detail.fields} password={detail.password}
+                onCopy={copy} copiedKey={copiedKey}
+                onEdit={openEdit} onDelete={(e) => setDel(e)} onToggleFav={toggleFav}
+                onSaveAttribute={saveCustomAttribute} onDeleteAttribute={deleteCustomAttribute}
+                onAddTotp={(e) => setTotpImport(e)}
+                revealed={revealed} onToggleReveal={() => setRevealed((r) => !r)}
+                onToggleAgentKey={toggleAgentKey}
+                onHistory={setHistoryEntry}
+              />
+            </>
+          )}
+        </div>
 
         {/* overlays */}
         {historyEntry && !database.locked && <EntryHistoryModal key={database.id + historyEntry.id} database={database} entry={historyEntry} onClose={() => setHistoryEntry(null)} onSaved={revisionSaved} />}
@@ -1003,7 +1165,7 @@ function App() {
         {groupEditor && <EditFolderModal group={groupEditor} entries={entries} databaseId={database?.id} onClose={() => setGroupEditor(null)} onSave={saveGroupTags} onDelete={deleteFolder} />}
         {del && <ConfirmDelete entry={del} onCancel={() => setDel(null)} onConfirm={doDelete} />}
         {help && <HelpModal onClose={() => setHelp(false)} />}
-        {settingsOpen && settings && <SettingsModal settings={settings} onChange={saveSettings} onClose={() => setSettingsOpen(false)} />}
+        {settingsOpen && settings && <SettingsModal settings={settings} onChange={saveSettings} onClose={() => setSettingsOpen(false)} theme={theme} onTheme={setTheme} />}
         {themeMenu && <ThemeMenu theme={theme} accent={accent} onTheme={setTheme} onAccent={setAccent} onClose={() => setThemeMenu(false)} />}
         {switcher && <DatabaseSwitcher databases={databases} activeId={activeId} onSwitch={switchDatabase} onSave={saveDatabase} onRemove={removeDatabase} onOpenNew={() => setOpenDatabase(true)} onNewDatabase={newDatabase} onClose={() => setSwitcher(false)} />}
         {metadataOpen && !database.locked && <DatabaseMetadataModal databaseId={database.id} databaseName={database.name} onClose={() => setMetadataOpen(false)} onSaved={(metadata) => { patch({ troveUuid: metadata?.troveUuid || null }); flashPlain("Database metadata saved"); }} />}

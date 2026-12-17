@@ -33,6 +33,12 @@ beforeEach(() => {
 describe('database sync app navigation', () => {
   it('opens real history from the entry toolbar and returns from sync to groups', async () => {
     const { container } = render(<App />);
+    const card = await waitFor(() => {
+      const el = container.querySelector('.home-db-card');
+      if (!el) throw new Error('no home database card yet');
+      return el;
+    });
+    fireEvent.click(card.querySelector('.home-db-action'));
     fireEvent.click(await screen.findByRole('button', { name: 'Entry history' }));
     expect(await screen.findByRole('dialog', { name: 'Entry history' })).toBeInTheDocument();
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('get_entry_revisions', { id: 'left', entryId: 'entry' }));

@@ -1,6 +1,7 @@
 import React from 'react';
 // Trove — icon set. Minimal, consistent 1.5px-stroke UI glyphs.
 const ICON_PATHS = {
+  home: 'M4 11l8-7 8 7 M6 10v9h12v-9 M10 19v-5h4v5',
   shield: 'M12 3l7 3v5c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V6l7-3z',
   lock: 'M6 10V8a6 6 0 0 1 12 0v2 M5 10h14v10H5z M12 14v3',
   // Concentric arcs, widest at the bottom — reads as a fingerprint at 17px
