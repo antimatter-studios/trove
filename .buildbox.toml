@@ -1,5 +1,5 @@
-# Builds that run in pinned buildbox images, the same way on any x86-64 machine
-# with Docker: a pipeline runner or the homelab.
+# Builds that run in pinned buildbox images, the same way on any machine with
+# Docker: a Linux pipeline runner or homelab (x86-64 or arm64), or a Mac.
 #   buildbox run ios      Trove for iPhone, unsigned (trove-app/build/ios/device/Trove.app)
 # See https://git.antimatter-studios.com/antimatter-studios/buildbox
 
