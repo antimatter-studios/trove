@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.30.0
+On the iPhone app, the unlocked screen shows one pane at a time with a compact navigation bar and back control, and a `.kdbx` opened from Files or the share sheet is copied in, registered and selected, including on cold launch. Typing a password while recents load no longer clears it. Desktop keeps its three-pane layout.
+
 ### v0.29.0
 Entries without a one-time password can add one from the desktop app by pasting an `otpauth://` link or choosing a QR image, with a preview before saving. Release builds show their build number in the title bar, e.g. `0.29.0 (3)` on TestFlight, and biometric unlock comes to the iPhone with Face ID or Touch ID, reopening the last database on launch. The iPhone app icon matches the desktop app, and CI auto-merges ready same-repository PRs once the required checks pass.
 
@@ -453,6 +456,3 @@ Capability settings documents: `EnvAgent.settings`, `Materialize.settings` and `
 
 ### v0.24.0
 Drag and drop in the desktop sidebar: reorder folders or move them into another, and drag entries from the list onto a folder. Dragging moves, Option (Ctrl on Windows/Linux) copies, and the carried card turns green or red for whether the drop is taken. Text is selectable only where it is worth copying, and right click no longer opens the webview's page menu. Edits made in trove now keep the replaced value as entry history, as KeePassXC does.
-
-### v0.23.0
-`trove ssh-agent close [SOCKET]` closes one private socket from `trove ssh-agent empty` (`$SSH_AUTH_SOCK` by default) and leaves the rest alone, so a script run repeatedly against an unlocked database no longer reaches the 32-socket limit. `trove ssh-agent sockets` lists the open private sockets and the keys on each.

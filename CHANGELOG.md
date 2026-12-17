@@ -4,6 +4,18 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.30.0 — 2026-12-17
+
+**Phone layout and opening databases from Files.** On phone widths (and
+coarse-pointer screens up to 1024px wide in landscape), the unlocked app now
+shows one pane at a time with a compact navigation bar and a back control;
+desktop keeps its three-pane layout. Trove declares the `kdbx` document type
+and handles Files and share-sheet opens, including cold launches: opened
+databases are copied into Trove's inbox, registered and selected as locked.
+Typing a password while the recents list is still loading is no longer wiped
+when the first registered database replaces the placeholder. README's changelog
+now keeps the ten most recent release summaries.
+
 ## v0.29.0 — 2026-12-17
 
 **Two-factor import UI and build numbers in the app.** Entries without a
