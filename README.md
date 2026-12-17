@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.32.0
+The iPhone app's Home page is streamlined to the Two-Factor Authentication card, your database list with Unlock/Open actions, and New database/Open database buttons, with the build version at the top right and a larger Trove icon and title in the persistent header. Mobile pages carry their own titles and no longer overflow horizontally. Every CI and release job now runs on Linux through the runner gate, cross-building the macOS CLI and universal desktop app on Linux and dropping the native Windows release zip.
+
 ### v0.31.1
 The iOS XcodeGen spec names the `AppIcon` asset catalog so regenerating the project keeps Trove's app icon, and the release pipeline applies the committed App Store Connect configuration after each TestFlight upload; app behaviour is unchanged from v0.31.0.
 
@@ -453,6 +456,3 @@ Database passwords in `.env.trove.yaml` can be selected by path suffix: `homelab
 
 ### v0.26.1
 Release assets carry build-provenance attestations, so the Homebrew tap can ship them; otherwise v0.26.0.
-
-### v0.26.0
-Capability settings documents: `EnvAgent.settings`, `Materialize.settings` and `GpgAgent.settings` say what `trove exec` exports, which files are written and which GPG keys are served, with folder defaults that never grant; no document means off. New `trove env-agent`, `trove materialize add`, `trove gpg-agent enable`, `trove settings`, desktop panels for all of it, Touch ID approval for items marked `confirm`, and `export="shell"` variables set by `trove unlock --export`. `--env` reads `.env.trove.yaml` (passwords under `databases:`, settings under `environment:`); the old `.env.trove` formats are refused with directions to convert. `trove exec` maps several variables per entry and runs against the unlocked daemon. SSH keys load passphrase-protected, from PuTTY `.ppk` and as P-521, and `import-ssh` bootstraps a database from `~/.ssh`. New `trove doctor`, `trove health` and `analyze --reuse/--weak/--age/--expired`; `troved --resident` with service units; entry expiry and icons.
