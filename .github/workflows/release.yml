@@ -567,8 +567,8 @@ jobs:
       contents: read
       attestations: read
     env:
-      ASC_VERSION: "0.3.0"
-      ASC_SHA256: "73e4b876a379b877299ced040158e34ce2b016f30e0970915ed2db679492f76a"
+      ASC_VERSION: "0.4.0"
+      ASC_SHA256: "ca44f6befceaaac8762467f41b1b17b0c52e3bce00422e7e46013568d4e71a7e"
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Checkout
