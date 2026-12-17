@@ -456,6 +456,3 @@ Drag and drop in the desktop sidebar: reorder folders or move them into another,
 
 ### v0.23.0
 `trove ssh-agent close [SOCKET]` closes one private socket from `trove ssh-agent empty` (`$SSH_AUTH_SOCK` by default) and leaves the rest alone, so a script run repeatedly against an unlocked database no longer reaches the 32-socket limit. `trove ssh-agent sockets` lists the open private sockets and the keys on each.
-
-### v0.21.1
-Chore tasks can run a guarded background cleanup of stale Cargo artifacts; GitHub Actions are pinned to commit SHAs and updated weekly by Dependabot.
