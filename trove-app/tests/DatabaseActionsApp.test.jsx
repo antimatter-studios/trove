@@ -30,7 +30,7 @@ beforeEach(() => {
         return [entry];
       case 'get_entry_detail': return { notes: '', fields: [], password: 'hidden' };
       case 'get_settings': return {};
-      case 'build_info': return { version: 'test' };
+      case 'build_info': return { version: 'test', buildNumber: '', mode: '', commit: '' };
       case 'database_changed_on_disk': return false;
       case 'save_database':
         if (saveError) throw new Error(saveError);

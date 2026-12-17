@@ -67,7 +67,9 @@ CLI and the desktop app. Pushing it runs the **iOS to TestFlight** job in
 1. The version comes from the tag only: `APP_VERSION` stamps
    `CFBundleShortVersionString`.
 2. The build number (`CFBundleVersion`) is App Store Connect's highest build
-   for the app plus one, so it rises with every upload.
+   for the app plus one, so it rises with every upload. The same `BUILD_NUMBER`
+   reaches Rust's `build.rs` and the app's title bar, which shows the release
+   build as `0.28.1 (2)`; desktop/dev builds without it omit the parenthetical.
 3. `buildbox run ios` builds the app; [testflight.py](scripts/ios/testflight.py)
    fetches the **Trove iOS App Store** profile, signs through `sign.sh` and
    uploads through App Store Connect's build upload API.

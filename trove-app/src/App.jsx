@@ -149,13 +149,19 @@ function App() {
     api.getSettings().then(setSettings).catch(() => {});
   }, []);
 
-  // A production build is just its version; anything else carries the mode and
-  // the commit, so "which build is this?" is answerable from the title bar.
+  // A production build is just its version (plus the release build number when
+  // the build script knows it, e.g. "0.28.1 (2)"); anything else carries the
+  // mode and the commit, so "which build is this?" is answerable from the
+  // title bar. Desktop/dev builds have no build number and omit the
+  // parenthetical rather than inventing one.
+  const buildVersion = build && build.buildNumber
+    ? `${build.version} (${build.buildNumber})`
+    : build && build.version;
   const buildLabel = !build
     ? ""
     : build.mode
-      ? `${build.version}-${build.mode}${build.commit ? ` · ${build.commit}` : ""}`
-      : build.version;
+      ? `${buildVersion}-${build.mode}${build.commit ? ` · ${build.commit}` : ""}`
+      : buildVersion;
 
   // The pill says what the timer actually does, so changing the setting is
   // visible without opening the panel again.

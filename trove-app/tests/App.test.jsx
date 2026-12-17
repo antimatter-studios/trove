@@ -74,7 +74,7 @@ const OPEN_DATABASE = { id: 'v1', name: 'Personal', file: 'personal.kdbx', path:
 const SECOND_LOCKED_DATABASE = { id: 'v2', name: 'Work', file: 'work.kdbx', path: '/databases/work.kdbx', locked: true };
 
 beforeEach(() => {
-  api.buildInfo.mockResolvedValue({ version: '0.8.0', mode: 'dev', commit: 'abc12345' });
+  api.buildInfo.mockResolvedValue({ version: '0.8.0', buildNumber: '', mode: 'dev', commit: 'abc12345' });
   api.getSettings.mockResolvedValue({ systemAgent: false, systemAgentLifetime: 900, systemAgentConfirm: false, materialize: false });
   api.setSettings.mockResolvedValue(undefined);
   // Nothing has touched the file unless a test says so.
@@ -116,6 +116,17 @@ describe('app chrome + theme', () => {
     // above the list it filters, and the app controls to the detail column.
     expect(c.querySelector('.toolbar')).toBeFalsy();
     expect(c.querySelector('.status-pill')).toBeFalsy();
+  });
+
+  it('shows the release version with its build number in the title bar', async () => {
+    api.buildInfo.mockResolvedValue({ version: '0.28.1', buildNumber: '2', mode: '', commit: '' });
+    const { container: c } = render(<App />);
+    await waitFor(() => expect(c.querySelector('.win-ver').textContent).toBe('0.28.1 (2)'));
+  });
+
+  it('omits the build number parenthetical when a dev build has none', async () => {
+    const { container: c } = render(<App />);
+    await waitFor(() => expect(c.querySelector('.win-ver').textContent).toBe('0.8.0-dev · abc12345'));
   });
 
   it('shows the database path beside its filename in the centered title', async () => {

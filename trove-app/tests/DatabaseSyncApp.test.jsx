@@ -21,7 +21,7 @@ beforeEach(() => {
       case 'list_entries': return [entry];
       case 'get_entry_detail': return { notes: '', fields: [], password: 'hidden' };
       case 'get_settings': return {};
-      case 'build_info': return { version: 'test' };
+      case 'build_info': return { version: 'test', buildNumber: '', mode: '', commit: '' };
       case 'database_changed_on_disk': return false;
       case 'list_revision_entries': return [{ id: entry.id, title: entry.title, path: entry.path, token: args.id }];
       case 'get_entry_revisions': return [{ index: null, token: args.id, modified: entry.modified, fields: [{ name: 'Password', value: args.id + '-secret', protected: true }], attachments: [], properties: {} }];

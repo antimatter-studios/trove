@@ -80,7 +80,7 @@ const move = (x, y, init = {}) => act(() => { window.dispatchEvent(new MouseEven
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.buildInfo.mockResolvedValue({ version: '0.8.0' });
+  api.buildInfo.mockResolvedValue({ version: '0.8.0', buildNumber: '', mode: '', commit: '' });
   api.getSettings.mockResolvedValue({});
   api.databaseChangedOnDisk.mockResolvedValue(false);
   api.biometricStatus.mockResolvedValue({ available: false, enrolled: false });
