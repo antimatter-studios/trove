@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.32.6
+On the phone, dialogs open below the persistent header, so Settings is no longer cut off at the top and tall dialogs scroll from their top. Home, Settings and Switch database in the header close any open dialog first, tapping the Trove logo or title goes Home, and the header icons are 1.5x larger.
+
 ### v0.32.5
 Every action button shares one base style in a single stylesheet, with a uniform 44px touch height on phones, and Unlock and Touch ID are a matched pair. The phone header drops the 2FA and Open database icons that duplicated Home's own controls, leaving Home, Switch database and Settings. Dependencies updated: `ssh-key` 0.7.0, `actions/setup-node` 7.2.0 and `softprops/action-gh-release` 3.0.6.
 
@@ -453,6 +456,3 @@ Trove opens on a Home page listing your databases and their lock state, with qui
 
 ### v0.30.0
 On the iPhone app, the unlocked screen shows one pane at a time with a compact navigation bar and back control, and a `.kdbx` opened from Files or the share sheet is copied in, registered and selected, including on cold launch. Typing a password while recents load no longer clears it. Desktop keeps its three-pane layout.
-
-### v0.29.0
-Entries without a one-time password can add one from the desktop app by pasting an `otpauth://` link or choosing a QR image, with a preview before saving. Release builds show their build number in the title bar, e.g. `0.29.0 (3)` on TestFlight, and biometric unlock comes to the iPhone with Face ID or Touch ID, reopening the last database on launch. The iPhone app icon matches the desktop app, and CI auto-merges ready same-repository PRs once the required checks pass.
