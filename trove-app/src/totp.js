@@ -24,7 +24,11 @@ export function useTotp(databaseId, entryId) {
         const periodMs = period * 1000;
         // The backend reports whole seconds, and TOTP windows align to the Unix epoch.
         // Snap to the boundary so an IPC reply crossing it cannot extend an old code.
-        const expiresAt = Math.floor((Date.now() + validForSecs * 1000) / periodMs) * periodMs;
+        const now = Date.now();
+        let expiresAt = Math.floor((now + validForSecs * 1000) / periodMs) * periodMs;
+        // A reply from just after a boundary (or a truncated remaining time) can snap
+        // into the past; move to the next window instead of re-fetching in a tight loop.
+        if (expiresAt <= now) expiresAt += periodMs;
         function tick() {
           const remaining = expiresAt - Date.now();
           if (remaining <= 0) {

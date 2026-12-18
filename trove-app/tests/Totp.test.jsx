@@ -45,6 +45,17 @@ describe('one-time codes', () => {
     expect(screen.getByRole('timer')).toHaveTextContent('30s');
   });
 
+  it('shows the code when the reply lands just after a TOTP boundary', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(8_000));
+    api.getTotp.mockResolvedValue({ code: '123456', period: 30, validForSecs: 20 });
+
+    await act(async () => render(<Detail databaseId="v1" entry={{ ...entry, hasTotp: true }} />));
+    expect(screen.getByText('123 456')).toBeInTheDocument();
+    expect(screen.getByRole('timer')).toHaveTextContent('22s');
+    expect(api.getTotp).toHaveBeenCalledTimes(1);
+  });
+
   it('omits the field and the request when the entry has no TOTP', async () => {
     await act(async () => render(<Detail databaseId="v1" entry={{ ...entry, hasTotp: false }} />));
     expect(screen.queryByText('One-time code')).toBeNull();

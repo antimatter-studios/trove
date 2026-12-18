@@ -330,7 +330,8 @@ describe('Home Two-Factor Authentication section', () => {
   it('previews the first three codes in list order and opens the full list from View all', async () => {
     api.listDatabases.mockResolvedValue([UNLOCKED]);
     api.listEntries.mockResolvedValue([totp(1), PLAIN_ENTRY, totp(2), totp(3), totp(4), totp(5)]);
-    api.getTotp.mockResolvedValue({ code: '123456', period: 30, validForSecs: 20 });
+    const period = 30;
+    api.getTotp.mockResolvedValue({ code: '123456', period, validForSecs: period - (Math.floor(Date.now() / 1000) % period) });
     const { container } = render(<App />);
     await waitFor(() => expect(container.querySelectorAll('.home-totp .totp-row')).toHaveLength(3));
     const titles = [...container.querySelectorAll('.home-totp .totp-row-title')].map((el) => el.textContent);
