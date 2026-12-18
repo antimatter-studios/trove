@@ -4,6 +4,14 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.4 — 2026-12-18
+
+**TOTP codes no longer spin on a just-crossed window.** When a TOTP reply
+arrives just after a window boundary (or reports a truncated remaining
+validity), the expiry moves forward by one period instead of re-fetching in a
+tight loop that left the code stuck on `Loading…`. The Home 2FA preview now
+shows the real remaining time; otherwise unchanged from v0.32.3.
+
 ## v0.32.3 — 2026-12-18
 
 **The iPhone header has even spacing and pressed icons stay inside it.** The
