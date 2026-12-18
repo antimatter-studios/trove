@@ -256,24 +256,25 @@ function TwoFactorList({ databases, onOpenEntry, onUnlockDatabase, onCopy, copie
 function MobileHeader({ onHome, onSettings, onSwitcher, hasDatabases, version }) {
   return (
     <header className="mobile-header">
-      <div className="mobile-brand">
+      {/* The brand is a Home button too, as in most apps. */}
+      <button type="button" className="mobile-brand" aria-label="Trove home" title="Home" onClick={onHome}>
         <img src="/favicon.svg" alt="" width="38" height="38" />
         <span className="mobile-brand-text">
           <span className="mobile-brand-name">Trove</span>
           {version && <span className="mobile-brand-version" title={`Trove ${version}`}>{version}</span>}
         </span>
-      </div>
+      </button>
       <div className="mobile-header-actions">
         <button type="button" className="mobile-header-btn" aria-label="Home" title="Home" onClick={onHome}>
-          <Icon name="home" size={19} />
+          <Icon name="home" size={28} />
         </button>
         {hasDatabases && (
           <button type="button" className="mobile-header-btn" aria-label="Databases" title="Switch database" onClick={onSwitcher}>
-            <Icon name="unlock" size={19} />
+            <Icon name="unlock" size={28} />
           </button>
         )}
         <button type="button" className="mobile-header-btn" aria-label="Settings" title="Settings" onClick={onSettings}>
-          <Icon name="gear" size={19} />
+          <Icon name="gear" size={28} />
         </button>
       </div>
     </header>

@@ -237,7 +237,16 @@ function App() {
   );
   const keysLeft = expireAt ? Math.max(0, expireAt * 1000 - now) : null;
 
+  // Close every dialog and popover. The phone header stays above them, so each
+  // header action first clears whatever is open instead of acting behind it.
+  const closeOverlays = () => {
+    setHistoryEntry(null); setPalette(false); setForm(null); setTotpImport(null);
+    setGroupEditor(null); setDel(null); setHelp(false); setSettingsOpen(false);
+    setThemeMenu(false); setSwitcher(false); setMetadataOpen(false);
+    setNewDatabasePath(null); setOpenDatabase(false);
+  };
   const openSettings = useCallback(() => {
+    closeOverlays();
     setSettingsOpen(true);
     if (settings) return;
     api.getSettings()
@@ -588,8 +597,7 @@ function App() {
     setPalette(false); setForm(null); setTotpImport(null); setDel(null); setRevealed(false);
   };
   const goHome = () => {
-    setSyncOpen(false); setHistoryEntry(null);
-    setPalette(false); setForm(null); setTotpImport(null); setDel(null);
+    setSyncOpen(false); closeOverlays();
     setCenterView("home");
     setMobilePane("home");
   };
@@ -1017,7 +1025,7 @@ function App() {
             version={buildLabel}
             onHome={goHome}
             onSettings={openSettings}
-            onSwitcher={() => setSwitcher(true)}
+            onSwitcher={() => { closeOverlays(); setSwitcher(true); }}
           />
         )}
 

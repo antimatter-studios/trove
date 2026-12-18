@@ -235,7 +235,18 @@ describe('Home version and mobile polish', () => {
     // Header: even padding above and below the row, so a pressed icon never
     // touches the border, and hover only on devices that really hover.
     expect(css).toMatch(/\.mobile-header \{[^}]*padding: calc\(10px \+ env\(safe-area-inset-top, 0px\)\) 14px 10px/);
-    expect(css).toMatch(/\.mobile-header-btn \{[^}]*width: 38px; height: 38px/);
+    // Header icons are 28px in 44px buttons, and the header height that
+    // dialogs open below matches that row.
+    expect(css).toMatch(/\.mobile-header-btn \{[^}]*width: 44px; height: 44px/);
+    expect(css).toMatch(/--mobile-header-h: calc\(64px \+ env\(safe-area-inset-top, 0px\)\)/);
+    expect(css).toMatch(/\.mobile-header \{[^}]*min-height: var\(--mobile-header-h\)/);
+    expect(readFileSync(resolve(process.cwd(), 'src/home.jsx'), 'utf8').match(/<Icon name="(home|unlock|gear)" size=\{28\} \/>/g)).toHaveLength(3);
+    // On phones dialogs open below the header, which stays usable above them,
+    // and a tall dialog scrolls from its top instead of being centred past it.
+    expect(css).toMatch(/\.scrim \{\s*top: var\(--mobile-header-h\);[^}]*overflow-y: auto/);
+    expect(css).toMatch(/\.scrim\.center \{ align-items: flex-start;/);
+    expect(css).toMatch(/\.scrim\.center > \* \{ margin-block: auto; \}/);
+    expect(css).toMatch(/\.modal \{[^}]*max-height: calc\(100dvh - var\(--mobile-header-h\)/);
     expect(css).not.toMatch(/^\.mobile-header-btn:hover/m);
     expect(css).toMatch(/@media \(hover: hover\) \{\s*\.mobile-header-btn:hover/);
     expect(css).toMatch(/\.body\.mobile \.popover,[^}]*max-width: calc\(100vw - 20px\)/);

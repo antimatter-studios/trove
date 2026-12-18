@@ -214,6 +214,45 @@ describe('phone layout', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Light' }));
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe('light'));
   });
+
+  it('header Home and the brand close an open dialog and go Home', async () => {
+    setMobile(true);
+    const { container } = render(<App />);
+    await waitFor(() => expect(container.querySelector('.pane.home')).toBeTruthy());
+    await openFromHome(container);
+    await waitFor(() => expect(container.querySelector('.pane.list')).toBeTruthy());
+    const header = container.querySelector('.mobile-header');
+    const body = container.querySelector('.body');
+    const settingsHeading = () => screen.queryByRole('heading', { name: 'Settings' });
+
+    // Header Home with Settings open: Settings closes and Home shows.
+    fireEvent.click(header.querySelector('[aria-label="Settings"]'));
+    await waitFor(() => expect(settingsHeading()).toBeInTheDocument());
+    fireEvent.click(header.querySelector('[aria-label="Home"]'));
+    await waitFor(() => expect(settingsHeading()).toBeNull());
+    expect(body.dataset.pane).toBe('home');
+
+    // The Trove brand is a Home button too, and closes Settings the same way.
+    await openFromHome(container);
+    await waitFor(() => expect(body.dataset.pane).toBe('list'));
+    fireEvent.click(header.querySelector('[aria-label="Settings"]'));
+    await waitFor(() => expect(settingsHeading()).toBeInTheDocument());
+    const brand = header.querySelector('button.mobile-brand');
+    expect(brand).toHaveAttribute('aria-label', 'Trove home');
+    fireEvent.click(brand);
+    await waitFor(() => expect(settingsHeading()).toBeNull());
+    expect(body.dataset.pane).toBe('home');
+
+    // Header actions replace each other instead of stacking dialogs.
+    fireEvent.click(header.querySelector('[aria-label="Databases"]'));
+    await waitFor(() => expect(container.querySelector('.popover.vsw')).toBeTruthy());
+    fireEvent.click(header.querySelector('[aria-label="Settings"]'));
+    await waitFor(() => expect(settingsHeading()).toBeInTheDocument());
+    expect(container.querySelector('.popover.vsw')).toBeNull();
+    fireEvent.click(header.querySelector('[aria-label="Databases"]'));
+    await waitFor(() => expect(container.querySelector('.popover.vsw')).toBeTruthy());
+    expect(settingsHeading()).toBeNull();
+  });
 });
 
 describe('opening a .kdbx handed over by the OS', () => {
