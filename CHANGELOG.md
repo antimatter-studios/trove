@@ -4,6 +4,21 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.5 — 2026-12-18
+
+**Every action button shares one style, and the phone header is leaner.**
+The standard buttons now come from one base in a single stylesheet: same
+height, padding, radius, type and centred icon+label row, with 44px touch
+height on phones; Unlock and Touch ID are a matched pair, Home's View all,
+database and New/Open database buttons share the same base, and entry-form
+icons no longer need inline alignment hacks. The Database Sync styles moved
+into `styles.css`, so the app loads one stylesheet. The persistent phone
+header drops its Two-Factor Authentication and Open database icons, which
+duplicated Home's View all and Open database controls, leaving Home, Switch
+database and Settings. Dependency updates: `ssh-key` 0.7.0 (with its
+`Mpint` API migration), `actions/setup-node` 7.2.0 and
+`softprops/action-gh-release` 3.0.6. (#534, #535, #536, #480, #497)
+
 ## v0.32.4 — 2026-12-18
 
 **TOTP codes no longer spin on a just-crossed window.** When a TOTP reply
