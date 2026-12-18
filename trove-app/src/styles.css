@@ -1118,15 +1118,21 @@ textarea.inp { height: auto; padding: 10px 12px; resize: vertical; line-height: 
   .ul-field input, .inp, textarea.inp, .pal-input input,
   .set-num .inp, .att-new input { font-size: 16px; }
 
+  /* Dialogs open below the persistent header, which stays on top so Home and
+     Settings keep working. A tall dialog starts at the top and scrolls: auto
+     margins centre it only when it fits, unlike align-items: center, which
+     pushes the overflow above the scroll origin where it cannot be reached. */
   .scrim {
-    padding: 10px; padding-top: max(10px, env(safe-area-inset-top, 0px));
+    top: var(--mobile-header-h);
+    padding: 10px 10px max(10px, env(safe-area-inset-bottom, 0px));
     align-items: flex-start; overflow-y: auto;
   }
-  .scrim.center {
-    align-items: center;
-    padding: max(10px, env(safe-area-inset-top, 0px)) 10px max(10px, env(safe-area-inset-bottom, 0px));
+  .scrim.center { align-items: flex-start; padding: 10px 10px max(10px, env(safe-area-inset-bottom, 0px)); }
+  .scrim.center > * { margin-block: auto; }
+  .modal {
+    width: 100%; border-radius: 14px;
+    max-height: calc(100dvh - var(--mobile-header-h) - 10px - max(10px, env(safe-area-inset-bottom, 0px)));
   }
-  .modal { width: 100%; max-height: calc(100dvh - 20px); border-radius: 14px; }
   .modal-head { padding: 14px; }
   .modal-body { padding: 14px; }
   .modal-foot {
@@ -1139,9 +1145,9 @@ textarea.inp { height: auto; padding: 10px 12px; resize: vertical; line-height: 
   .pal-foot { display: none; }
   .popover, .popover.vsw {
     position: fixed;
-    top: max(52px, calc(env(safe-area-inset-top, 0px) + 48px));
+    top: calc(var(--mobile-header-h) + 8px);
     left: 10px; right: 10px; width: auto; min-width: 0; max-width: none;
-    max-height: calc(100dvh - 80px); overflow-y: auto;
+    max-height: calc(100dvh - var(--mobile-header-h) - 18px - env(safe-area-inset-bottom, 0px)); overflow-y: auto;
   }
   .toast-wrap { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); padding: 0 12px; }
   .toast { min-width: 0; max-width: 100%; }
@@ -1283,17 +1289,23 @@ textarea.inp { height: auto; padding: 10px 12px; resize: vertical; line-height: 
 .sb-nav-btn.sel { background: var(--accent-dim); color: var(--accent-strong); font-weight: 600; }
 
 /* persistent mobile Header */
+/* A 44px button row with 10px above and below, plus the notch. */
+:root { --mobile-header-h: calc(64px + env(safe-area-inset-top, 0px)); }
 .mobile-header {
   flex: none; position: relative; z-index: 60;
   display: flex; align-items: center; gap: 8px;
   /* Even space above and below the row, inside the safe area, so a pressed
      button never meets the border. */
-  min-height: calc(60px + env(safe-area-inset-top, 0px)); width: 100%; max-width: 100%; min-width: 0;
+  min-height: var(--mobile-header-h); width: 100%; max-width: 100%; min-width: 0;
   padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
   border-bottom: 1px solid var(--border); background: var(--bg-1);
   box-sizing: border-box;
 }
-.mobile-brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: none; }
+.mobile-brand {
+  display: flex; align-items: center; gap: 9px; min-width: 0; flex: none;
+  border: none; background: transparent; padding: 0; text-align: left; border-radius: 10px;
+}
+.mobile-brand:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* As tall as the brand text beside it: the 24px name, 3px gap and 10.5px version. */
 .mobile-brand img { width: 38px; height: 38px; border-radius: 9px; flex: none; }
 .mobile-brand-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -1305,10 +1317,11 @@ textarea.inp { height: auto; padding: 10px 12px; resize: vertical; line-height: 
   font-size: 24px; line-height: 1; font-weight: 700; letter-spacing: -.025em;
   color: var(--text); white-space: nowrap;
 }
-.mobile-header-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; flex: none; }
+.mobile-header-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; flex: none; }
+/* 28px icons in 44px buttons: Apple's minimum touch target. */
 .mobile-header-btn {
-  width: 38px; height: 38px; display: grid; place-items: center;
-  border: none; border-radius: 10px; background: transparent; color: var(--text-dim);
+  width: 44px; height: 44px; display: grid; place-items: center;
+  border: none; border-radius: 12px; background: transparent; color: var(--text-dim);
 }
 /* Touch screens keep :hover after a tap, which left the last tapped icon lit. */
 @media (hover: hover) {
