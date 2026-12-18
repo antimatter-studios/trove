@@ -1805,7 +1805,7 @@ dependencies = [
 
 [[package]]
 name = "trove-core"
-version = "0.32.5"
+version = "0.32.6"
 dependencies = [
  "base32",
  "chrono",
@@ -1821,7 +1821,7 @@ dependencies = [
 
 [[package]]
 name = "troved"
-version = "0.32.5"
+version = "0.32.6"
 dependencies = [
  "aes",
  "aes-kw",

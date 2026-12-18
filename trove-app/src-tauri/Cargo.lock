@@ -4643,7 +4643,7 @@ dependencies = [
 
 [[package]]
 name = "trove-app"
-version = "0.32.5"
+version = "0.32.6"
 dependencies = [
  "base64 0.23.1",
  "block2",
@@ -4673,7 +4673,7 @@ dependencies = [
 
 [[package]]
 name = "trove-core"
-version = "0.32.5"
+version = "0.32.6"
 dependencies = [
  "base32",
  "chrono",
@@ -4689,7 +4689,7 @@ dependencies = [
 
 [[package]]
 name = "troved"
-version = "0.32.5"
+version = "0.32.6"
 dependencies = [
  "aes",
  "aes-kw",

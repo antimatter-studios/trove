@@ -4,6 +4,17 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.6 — 2026-12-18
+
+**The phone header stays usable over dialogs, and its icons are larger.**
+Dialogs on the phone open below the persistent header instead of under it,
+so Settings no longer loses its top edge, and a dialog taller than the
+screen starts at its top and scrolls instead of overflowing out of reach.
+Home, Settings and Switch database in the header close any open dialog
+first, so Home with Settings open now goes Home. Tapping the Trove logo or
+title goes Home too, and the header icons are 1.5x larger: 28px icons in
+44px buttons. (#539)
+
 ## v0.32.5 — 2026-12-18
 
 **Every action button shares one style, and the phone header is leaner.**
