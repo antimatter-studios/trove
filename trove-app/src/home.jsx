@@ -87,7 +87,7 @@ function Home({ databases, onOpenDatabase, onUnlockDatabase, onOpenTotp, onOpenE
                     {db.readOnly ? "Read only" : locked ? "Locked" : "Unlocked"}
                   </span>
                   <button
-                    className={"home-db-action" + (locked ? "" : " is-open")}
+                    className={"btn-" + (locked ? "accent" : "ghost") + " home-db-action"}
                     onClick={() => (locked ? onUnlockDatabase(db) : onOpenDatabase(db))}
                     title={locked ? (db.readOnly ? "Read only — unlock to view" : "Unlock this database") : "Open this database"}
                   >
@@ -240,7 +240,7 @@ function TwoFactorList({ databases, onOpenEntry, onUnlockDatabase, onCopy, copie
                   <div className="home-db-path" title={db.path || db.file}>{db.path || db.file}</div>
                 </div>
                 <span className="home-db-state locked">Locked</span>
-                <button className="home-db-action" onClick={() => onUnlockDatabase(db)}>
+                <button className="btn-accent home-db-action" onClick={() => onUnlockDatabase(db)}>
                   <Icon name="unlock" size={14} /> Unlock
                 </button>
               </div>

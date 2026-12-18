@@ -547,7 +547,7 @@ function EntryForm({ entry, detail, group, onClose, onSave, onCreateFolder, onDe
               </div>
             ))}
             <button className="btn-ghost" style={{ marginTop: 2 }} onClick={addField}>
-              <Icon name="plus" size={14} style={{ display: "inline", verticalAlign: "-2px", marginRight: 5 }} />
+              <Icon name="plus" size={14} />
               Add attribute
             </button>
           </div>
@@ -555,7 +555,7 @@ function EntryForm({ entry, detail, group, onClose, onSave, onCreateFolder, onDe
           )}
         </div>
         <div className="modal-foot">
-          {editing && <button className="btn-danger" onClick={() => onDelete(entry)}><Icon name="trash" size={15} style={{ display: "inline", verticalAlign: "-2px", marginRight: 5 }} />Delete</button>}
+          {editing && <button className="btn-danger" onClick={() => onDelete(entry)}><Icon name="trash" size={15} />Delete</button>}
           <div className="grow" />
           <button className="btn-ghost" onClick={onClose}>Cancel</button>
           <button className="btn-primary" onClick={save} disabled={busy}>{editing ? "Save changes" : itemType === "folder" ? "Create folder" : "Add entry"}</button>
@@ -843,7 +843,7 @@ function EditFolderModal({ group, entries, onClose, onSave, onDelete, databaseId
           </div>
         ) : (
           <div className="modal-foot">
-            {path && <button className="btn-danger" onClick={askDelete} disabled={busy}><Icon name="trash" size={15} style={{ display: "inline", verticalAlign: "-2px", marginRight: 5 }} />Delete folder</button>}
+            {path && <button className="btn-danger" onClick={askDelete} disabled={busy}><Icon name="trash" size={15} />Delete folder</button>}
             <div className="grow" />
             <button className="btn-ghost" onClick={onClose}>Cancel</button>
             <button className="btn-primary" onClick={save} disabled={busy}>Save tags</button>
@@ -1366,7 +1366,7 @@ function OpenDatabaseModal({ recents, activeId, onPick, onBrowse, onClose }) {
         <div className="modal-foot" style={{ borderTop: "1px solid var(--border)" }}>
           <span style={{ fontSize: 11.5, color: "var(--text-ghost)", display: "flex", alignItems: "center", gap: 6 }}><Icon name="lock" size={12} />Opens locked — you'll enter its master password.</span>
           <div className="grow" />
-          <button className="btn-primary" onClick={onBrowse}><Icon name="folder" size={15} style={{ display: "inline", verticalAlign: "-2px", marginRight: 5 }} />Browse…</button>
+          <button className="btn-primary" onClick={onBrowse}><Icon name="folder" size={15} />Browse…</button>
         </div>
       </div>
     </div>
