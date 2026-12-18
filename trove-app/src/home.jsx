@@ -253,7 +253,7 @@ function TwoFactorList({ databases, onOpenEntry, onUnlockDatabase, onCopy, copie
   );
 }
 
-function MobileHeader({ onHome, onTotp, onOpenDatabase, onSettings, onSwitcher, hasDatabases, version }) {
+function MobileHeader({ onHome, onSettings, onSwitcher, hasDatabases, version }) {
   return (
     <header className="mobile-header">
       <div className="mobile-brand">
@@ -267,17 +267,11 @@ function MobileHeader({ onHome, onTotp, onOpenDatabase, onSettings, onSwitcher, 
         <button type="button" className="mobile-header-btn" aria-label="Home" title="Home" onClick={onHome}>
           <Icon name="home" size={19} />
         </button>
-        <button type="button" className="mobile-header-btn" aria-label="Two-Factor Authentication" title="Two-Factor Authentication" onClick={onTotp}>
-          <Icon name="shield" size={19} />
-        </button>
         {hasDatabases && (
           <button type="button" className="mobile-header-btn" aria-label="Databases" title="Switch database" onClick={onSwitcher}>
             <Icon name="unlock" size={19} />
           </button>
         )}
-        <button type="button" className="mobile-header-btn" aria-label="Open database" title="Open database" onClick={onOpenDatabase}>
-          <Icon name="file" size={19} />
-        </button>
         <button type="button" className="mobile-header-btn" aria-label="Settings" title="Settings" onClick={onSettings}>
           <Icon name="gear" size={19} />
         </button>

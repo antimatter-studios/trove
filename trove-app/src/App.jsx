@@ -1016,8 +1016,6 @@ function App() {
             hasDatabases={databases.length > 0}
             version={buildLabel}
             onHome={goHome}
-            onTotp={openTotpList}
-            onOpenDatabase={() => setOpenDatabase(true)}
             onSettings={openSettings}
             onSwitcher={() => setSwitcher(true)}
           />

@@ -165,6 +165,10 @@ describe('Home version and mobile polish', () => {
     expect(img.getAttribute('height')).toBe('38');
     expect(header.querySelector('.mobile-brand-name').textContent).toBe('Trove');
     expect(header.querySelector('[aria-label="Settings"]')).toBeTruthy();
+    expect(header.querySelector('[aria-label="Databases"]')).toBeTruthy();
+    // Icons that only repeated Home's own controls are gone from the header.
+    expect(header.querySelector('[aria-label="Two-Factor Authentication"]')).toBeFalsy();
+    expect(header.querySelector('[aria-label="Open database"]')).toBeFalsy();
     expect(container.querySelector('.mobile-bar')).toBeFalsy();
     expect(home.querySelector('h2')).toBeFalsy();
     expect(home.textContent).not.toContain('Quick actions');

@@ -183,14 +183,17 @@ describe('phone layout', () => {
     expect(header.querySelector('.mobile-brand-name').textContent).toBe('Trove');
     expect(header.textContent).toContain('Trove');
     expect(header.querySelector('[aria-label="Home"]')).toBeTruthy();
-    expect(header.querySelector('[aria-label="Two-Factor Authentication"]')).toBeTruthy();
+    // 2FA and Open database live on Home, so the header does not repeat them.
+    expect(header.querySelector('[aria-label="Two-Factor Authentication"]')).toBeFalsy();
+    expect(header.querySelector('[aria-label="Open database"]')).toBeFalsy();
     expect(header.querySelector('[aria-label="Settings"]')).toBeTruthy();
     // Theme convenience controls stay out of the mobile header and live in Settings.
     expect(header.querySelector('[aria-label*="theme" i]')).toBeNull();
     expect([...header.querySelectorAll('button')].some((b) => /theme|light|dark/i.test(b.textContent + b.getAttribute('aria-label')))).toBe(false);
 
-    // Header 2FA action opens the codes list, still under the header.
-    fireEvent.click(header.querySelector('[aria-label="Two-Factor Authentication"]'));
+    // Home's View all opens the codes list, still under the header.
+    await waitFor(() => expect(container.querySelector('.home-view-all')).toBeTruthy());
+    fireEvent.click(container.querySelector('.home-view-all'));
     await waitFor(() => expect(container.querySelector('.pane.totp')).toBeTruthy());
     expect(container.querySelector('.mobile-header')).toBeTruthy();
     expect(container.querySelector('.mobile-title').textContent).toBe('Two-Factor Authentication');
