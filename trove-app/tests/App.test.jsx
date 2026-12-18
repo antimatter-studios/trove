@@ -208,11 +208,17 @@ describe('app chrome + theme', () => {
     api.getTotp.mockResolvedValue({ code: '012345', period: 30, validForSecs: 30 });
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
     try {
+      // Freeze only the clock 10s into a 30s window so the code cannot roll
+      // over between enabling the copy button and clicking it; keep real
+      // timers for the async render/waitFor, then fake timers for the toast.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(10_000));
       const { container: c, findByRole, getByText, queryByText } = render(<App />);
       await openDatabaseFromHome(c);
       const copy = await findByRole('button', { name: 'Copy one-time code' });
       await waitFor(() => expect(copy).toBeEnabled());
       vi.useFakeTimers();
+      vi.setSystemTime(new Date(10_000));
       fireEvent.click(copy);
 
       expect(write).toHaveBeenLastCalledWith('012345');
