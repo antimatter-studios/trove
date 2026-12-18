@@ -197,7 +197,6 @@ impl LoadedKey {
     /// modulus **before** the exponent here, the opposite of the SSH public
     /// key blob, so this cannot reuse the public-blob encoder.
     pub fn agent_add_body(&self, comment: &str) -> Result<Vec<u8>, AddIdentityError> {
-        use ssh_key::Mpint;
         let mut body = Vec::new();
         match self.private_key.key_data() {
             KeypairData::Ed25519(kp) => {
@@ -213,12 +212,24 @@ impl LoadedKey {
             }
             KeypairData::Rsa(kp) => {
                 wire::put_string(&mut body, b"ssh-rsa");
-                wire::put_string(&mut body, kp.public().n().as_bytes());
-                wire::put_string(&mut body, kp.public().e().as_bytes());
-                wire::put_string(&mut body, kp.private().d().as_bytes());
-                wire::put_string(&mut body, kp.private().iqmp().as_bytes());
-                wire::put_string(&mut body, kp.private().p().as_bytes());
-                wire::put_string(&mut body, kp.private().q().as_bytes());
+                wire::put_string(&mut body, &positive_mpint_bytes(kp.public().n().as_bytes()));
+                wire::put_string(&mut body, &positive_mpint_bytes(kp.public().e().as_bytes()));
+                wire::put_string(
+                    &mut body,
+                    &positive_mpint_bytes(kp.private().d().as_bytes()),
+                );
+                wire::put_string(
+                    &mut body,
+                    &positive_mpint_bytes(kp.private().iqmp().as_bytes()),
+                );
+                wire::put_string(
+                    &mut body,
+                    &positive_mpint_bytes(kp.private().p().as_bytes()),
+                );
+                wire::put_string(
+                    &mut body,
+                    &positive_mpint_bytes(kp.private().q().as_bytes()),
+                );
             }
             KeypairData::Ecdsa(kp) => {
                 let curve = kp.curve().as_str();
@@ -227,8 +238,7 @@ impl LoadedKey {
                 wire::put_string(&mut body, kp.public_key_bytes());
                 // The private scalar goes on the wire as an `mpint`, not a
                 // `string` — fixed-width bytes would be rejected by OpenSSH.
-                let d = Mpint::from_positive_bytes(kp.private_key_bytes());
-                wire::put_string(&mut body, d.as_bytes());
+                wire::put_string(&mut body, &positive_mpint_bytes(kp.private_key_bytes()));
             }
             other => {
                 let name = other
@@ -301,6 +311,22 @@ fn rsa_sign_wire_blob(
     Ok(encode_ssh_string_pair(algo_name, &sig_bytes))
 }
 
+/// SSH `mpint` content for a non-negative big-endian magnitude: strip leading
+/// zeros and add the sign byte when the top bit is set. ssh-encoding 0.4's
+/// `Mpint::as_bytes()` returns the bare magnitude without that sign padding,
+/// so agent wire fields that want canonical mpint bytes need this.
+fn positive_mpint_bytes(mut bytes: &[u8]) -> Vec<u8> {
+    while bytes.first() == Some(&0) {
+        bytes = &bytes[1..];
+    }
+    let mut out = Vec::with_capacity(bytes.len() + 1);
+    if bytes.first().is_some_and(|byte| byte & 0x80 != 0) {
+        out.push(0);
+    }
+    out.extend_from_slice(bytes);
+    out
+}
+
 /// Encode `string a || string b` per RFC 4251.
 fn encode_ssh_string_pair(a: &[u8], b: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(8 + a.len() + b.len());
@@ -315,11 +341,11 @@ fn build_rsa_private_key(keypair: &RsaKeypair) -> Option<rsa::PrivateKey> {
     let public = keypair.public();
     let private = keypair.private();
     crate::rsa_key::from_components(
-        public.n().as_positive_bytes()?,
-        public.e().as_positive_bytes()?,
-        private.d().as_positive_bytes()?,
-        private.p().as_positive_bytes()?,
-        private.q().as_positive_bytes()?,
+        public.n().as_bytes(),
+        public.e().as_bytes(),
+        private.d().as_bytes(),
+        private.p().as_bytes(),
+        private.q().as_bytes(),
     )
 }
 
@@ -701,10 +727,10 @@ pub fn parse_openssh_ed25519(bytes: &[u8], comment: &str) -> Result<LoadedKey, P
 }
 
 fn rsa_modulus_bits(kp: &RsaKeypair) -> usize {
-    // RsaKeypair holds the public modulus `n` as an Mpint. Its
-    // `as_positive_bytes()` returns the big-endian bytes with no leading
-    // zero. The bit length is then `bytes.len() * 8 - leading_zeros_in_top_byte`.
-    let n_bytes = kp.public().n().as_positive_bytes().unwrap_or(&[]);
+    // RsaKeypair holds the public modulus `n` as an Mpint. Its `as_bytes()`
+    // returns the big-endian magnitude with no leading zero. The bit length is
+    // then `bytes.len() * 8 - leading_zeros_in_top_byte`.
+    let n_bytes = kp.public().n().as_bytes();
     if n_bytes.is_empty() {
         return 0;
     }
@@ -886,8 +912,9 @@ mod tests {
         assert_eq!(&sig[4..23], b"ecdsa-sha2-nistp256");
     }
 
-    /// An ssh-keygen P-256 key whose private scalar is 31 bytes, which
-    /// ssh-key 0.6.7 alone rejects with "length invalid".
+    /// An ssh-keygen P-256 key whose private scalar is 31 bytes. Older
+    /// ssh-key releases rejected this with "length invalid"; 0.7.0 accepts
+    /// it, and our parse path still zero-pads the scalar to the curve width.
     const SHORT_SCALAR_P256: &str = "-----BEGIN OPENSSH PRIVATE KEY-----
 b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAaAAAABNlY2RzYS
 1zaGEyLW5pc3RwMjU2AAAACG5pc3RwMjU2AAAAQQScrZ4WuY9tOUEgBU7ifSsU26beh4/o
@@ -901,10 +928,6 @@ dHJvdmUudGVzdAEC
 
     #[test]
     fn parses_an_ecdsa_key_with_a_short_private_scalar() {
-        assert!(
-            PrivateKey::from_openssh(SHORT_SCALAR_P256).is_err(),
-            "fixture no longer exercises the ssh-key bug"
-        );
         let loaded =
             parse_private_key(SHORT_SCALAR_P256.as_bytes(), "short").expect("parse short scalar");
         assert_eq!(&loaded.public_blob[4..23], b"ecdsa-sha2-nistp256");
