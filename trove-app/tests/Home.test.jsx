@@ -2,7 +2,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
@@ -220,8 +220,14 @@ describe('Home version and mobile polish', () => {
     expect(css).toMatch(/#root \{[^}]*overflow-x: hidden/);
     expect(css).toMatch(/\.mobile-brand img \{[^}]*width: 38px; height: 38px/);
     expect(css).toMatch(/\.mobile-brand-name \{[^}]*font-size: 24px/);
-    // New / Open database: icon and label on one centred row, at touch height.
-    expect(css).toMatch(/\.home-bottom-actions > button \{[^}]*height: 44px;[^}]*display: inline-flex; align-items: center; justify-content: center; gap: 8px/);
+    // Every action button shares one base: same height, padding, radius, type
+    // and centred icon+label row. Variants only change the colour.
+    expect(css).toMatch(/\.btn-ghost, \.btn-primary, \.btn-danger, \.btn-accent, \.btn-lock, \.home-db-action,\s*\.ul-unlock, \.ul-touchid \{[^}]*display: inline-flex; align-items: center; justify-content: center; gap: 7px;[^}]*height: 36px; padding: 0 14px; border-radius: 8px;/);
+    // On phones every standard action button gets the same 44px touch height.
+    expect(css).toMatch(/\.btn-ghost, \.btn-primary, \.btn-danger, \.btn-accent, \.btn-lock, \.home-db-action \{ height: 44px; \}/);
+    // One stylesheet: Database Sync's rules live in styles.css too.
+    expect(existsSync(resolve(process.cwd(), 'src/revisions.css'))).toBe(false);
+    expect(readFileSync(resolve(process.cwd(), 'src/DatabaseSync.jsx'), 'utf8')).not.toMatch(/import ['"][^'"]+\.css['"];/);
     // Header: even padding above and below the row, so a pressed icon never
     // touches the border, and hover only on devices that really hover.
     expect(css).toMatch(/\.mobile-header \{[^}]*padding: calc\(10px \+ env\(safe-area-inset-top, 0px\)\) 14px 10px/);

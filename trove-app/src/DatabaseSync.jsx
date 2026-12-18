@@ -2,7 +2,6 @@ import React from 'react';
 import * as api from './api.js';
 import { Icon } from './icons.jsx';
 import { compareEntries, linkedDatabases, revisionDiff } from './revisions.js';
-import './revisions.css';
 
 function versionLabel(version) {
   const date = version.modified ? new Date(version.modified).toLocaleString() : 'Unknown date';
