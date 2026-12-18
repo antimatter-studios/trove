@@ -37,7 +37,7 @@ Native Windows is **experimental**: it builds in CI, but hasn't been run on a re
   scoop install trove
   ```
 
-  That puts native `trove` + `troved` on your PATH. The native build uses Windows **named pipes** instead of Unix-domain sockets for its control, ssh-agent and gpg-agent channels, so Windows OpenSSH (and git configured to use it) can use trove's SSH agent. troved serves `\\.\pipe\openssh-ssh-agent` when it's free, which OpenSSH finds with no configuration; otherwise set `SSH_AUTH_SOCK` to what `trove ssh-agent socket` prints. Git for Windows' bundled ssh can't reach a named-pipe agent; point git at the system ssh with `git config --global core.sshCommand C:/Windows/System32/OpenSSH/ssh.exe`. See [docs/windows.md](docs/windows.md). You can also just download `trove-<version>-windows-x86_64.zip` from [Releases](https://github.com/antimatter-studios/trove/releases). (Homebrew is Unix-only, so there's no `brew` path on native Windows.)
+  That puts native `trove` + `troved` on your PATH. The native build uses Windows **named pipes** instead of Unix-domain sockets for its control, ssh-agent and gpg-agent channels, so Windows OpenSSH (and git configured to use it) can use trove's SSH agent. troved serves `\\.\pipe\openssh-ssh-agent` when it's free, which OpenSSH finds with no configuration; otherwise set `SSH_AUTH_SOCK` to what `trove ssh-agent socket` prints. Git for Windows' bundled ssh can't reach a named-pipe agent; point git at the system ssh with `git config --global core.sshCommand C:/Windows/System32/OpenSSH/ssh.exe`. See [docs/windows.md](docs/windows.md). CI compile-checks the Windows target on Linux (`x86_64-pc-windows-gnu`) with every PR; the release pipeline no longer ships a native Windows `.zip` because MSVC/named-pipe runtime testing and the Tauri Windows installer need a Windows toolchain/NSIS, which the Linux buildbox images do not carry. Use the Linux build inside WSL2 for a working install. (Homebrew is Unix-only, so there's no `brew` path on native Windows.)
 - **WSL2** — run the Linux build inside WSL2 (a real Linux environment): install via Linuxbrew exactly as above, or grab a `linux-*` tarball. Inside WSL everything works as on Linux; bridging the agent to native-Windows clients needs a socket→named-pipe relay such as [npiperelay](https://github.com/jstarks/npiperelay).
 
 The **Trove Desktop** GUI is self-contained — it reads kdbx files directly (embeds `trove-core`), so you don't need the CLI just to browse a database. Install the CLI when you want your secrets brokered to ssh / git / gpg.
@@ -427,32 +427,32 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
-### v0.27.1
-No changes to trove's behaviour: this release restores the scheduled fuzz run and the KeePassXC 2.8 interoperability tests; otherwise v0.27.0.
+### v0.32.4
+One-time codes no longer stay stuck on `Loading…` when a TOTP reply lands just after a 30-second window boundary; the expiry moves into the next window instead of re-fetching in a loop.
 
-### v0.27.0
-Database passwords in `.env.trove.yaml` can be selected by path suffix: `homelab/docs/work.kdbx` overrides `work.kdbx` for matching paths, with the longest whole-component match winning. Existing filename keys remain compatible. SSH cryptography dependencies are updated for the `crypto-bigint` and `ctutils` timing advisories.
+### v0.32.3
+On the iPhone, the header has even space above and below its row, so a pressed header icon no longer touches the border, and a tapped icon no longer stays highlighted.
 
-### v0.26.1
-Release assets carry build-provenance attestations, so the Homebrew tap can ship them; otherwise v0.26.0.
+### v0.32.2
+On the iPhone, Home shows a Two-Factor Authentication section with the first three live one-time codes, each with its countdown and copy button, and a View all button for the full list; with no codes it says why. The New database and Open database buttons lay out icon and label on one row, the build version sits under Trove in the header, and the header icon matches the brand text's height.
 
-### v0.26.0
-Capability settings documents: `EnvAgent.settings`, `Materialize.settings` and `GpgAgent.settings` say what `trove exec` exports, which files are written and which GPG keys are served, with folder defaults that never grant; no document means off. New `trove env-agent`, `trove materialize add`, `trove gpg-agent enable`, `trove settings`, desktop panels for all of it, Touch ID approval for items marked `confirm`, and `export="shell"` variables set by `trove unlock --export`. `--env` reads `.env.trove.yaml` (passwords under `databases:`, settings under `environment:`); the old `.env.trove` formats are refused with directions to convert. `trove exec` maps several variables per entry and runs against the unlocked daemon. SSH keys load passphrase-protected, from PuTTY `.ppk` and as P-521, and `import-ssh` bootstraps a database from `~/.ssh`. New `trove doctor`, `trove health` and `analyze --reuse/--weak/--age/--expired`; `troved --resident` with service units; entry expiry and icons.
+### v0.32.1
+Removing the last database from Home no longer opens the Open database modal automatically; the Home empty state stays until you open or create one. Otherwise unchanged from v0.32.0.
 
-### v0.25.0
-`trove sync <OTHER>` syncs the database two ways with another copy of it, and saving no longer refuses when another writer changed the file: their changes are merged in. Attachment fixes: removing one no longer mixes up the others, and edits, deletes and `trove merge` handle them correctly. One ssh-keygen ECDSA key in 256 that failed to load now loads. The 1.0 stability promise is written down, `--json` shapes are pinned, `trove-core`'s API is settled for semver, and macOS release artifacts are notarized.
+### v0.32.0
+The iPhone app's Home page is streamlined to the Two-Factor Authentication card, your database list with Unlock/Open actions, and New database/Open database buttons, with the build version at the top right and a larger Trove icon and title in the persistent header. Mobile pages carry their own titles and no longer overflow horizontally. Every CI and release job now runs on Linux through the runner gate, cross-building the macOS CLI and universal desktop app on Linux and dropping the native Windows release zip.
 
-### v0.24.0
-Drag and drop in the desktop sidebar: reorder folders or move them into another, and drag entries from the list onto a folder. Dragging moves, Option (Ctrl on Windows/Linux) copies, and the carried card turns green or red for whether the drop is taken. Text is selectable only where it is worth copying, and right click no longer opens the webview's page menu. Edits made in trove now keep the replaced value as entry history, as KeePassXC does.
+### v0.31.1
+The iOS XcodeGen spec names the `AppIcon` asset catalog so regenerating the project keeps Trove's app icon, and the release pipeline applies the committed App Store Connect configuration after each TestFlight upload; app behaviour is unchanged from v0.31.0.
 
-### v0.23.0
-`trove ssh-agent close [SOCKET]` closes one private socket from `trove ssh-agent empty` (`$SSH_AUTH_SOCK` by default) and leaves the rest alone, so a script run repeatedly against an unlocked database no longer reaches the 32-socket limit. `trove ssh-agent sockets` lists the open private sockets and the keys on each.
+### v0.31.0
+Trove opens on a Home page listing your databases and their lock state, with quick actions and a Two-Factor Authentication view that lists TOTP codes grouped by database, with live codes, countdowns and sensitive copy. The desktop keeps its three-pane layout, while the iPhone app gains a persistent header with Home, 2FA, Databases, Open database and Settings actions.
 
-### v0.22.0
-The desktop sidebar pencil opens Edit Folder: tags plus Delete folder, which lists every entry in the tree before you confirm (an empty tree goes without asking). The recycle bin is pinned at the bottom of the sidebar and lists everything in it; folder badges count every entry beneath them once, and clicking a folder opens or closes it. GitHub Actions move to their current major versions.
+### v0.30.0
+On the iPhone app, the unlocked screen shows one pane at a time with a compact navigation bar and back control, and a `.kdbx` opened from Files or the share sheet is copied in, registered and selected, including on cold launch. Typing a password while recents load no longer clears it. Desktop keeps its three-pane layout.
 
-### v0.21.1
-Chore tasks can run a guarded background cleanup of stale Cargo artifacts; GitHub Actions are pinned to commit SHAs and updated weekly by Dependabot.
+### v0.29.0
+Entries without a one-time password can add one from the desktop app by pasting an `otpauth://` link or choosing a QR image, with a preview before saving. Release builds show their build number in the title bar, e.g. `0.29.0 (3)` on TestFlight, and biometric unlock comes to the iPhone with Face ID or Touch ID, reopening the last database on launch. The iPhone app icon matches the desktop app, and CI auto-merges ready same-repository PRs once the required checks pass.
 
-### v0.21.0
-Read and status commands support `--json`; `trove describe` exposes safe metadata for agent discovery; search filters unprotected fields, tags, and attachment names; value commands support Base64 output. Group `cp` and `mv` can recurse, and `edit --unset` reports missing fields.
+### v0.28.1
+The iPhone app shows the Trove icon and can open a database picked in the Files app; creating a database there also works. The `trove-core` crate builds for crates.io again, and CI's deny checks no longer depend on Docker Hub.

@@ -27,6 +27,12 @@ export function registerDatabase(path) {
   return invoke('register_database', { path });
 }
 
+// URLs the OS delivered to the app (.kdbx opened from Files / share sheet).
+// Drains the queue: each URL is handled exactly once.
+export function takeOpenedUrls() {
+  return invoke('take_opened_urls');
+}
+
 // create_database(path, password) -> DatabaseDto  (new .kdbx, registered unlocked)
 export function createDatabase(path, password) {
   return invoke('create_database', { path, password });
@@ -187,7 +193,7 @@ export function setAgentKey(id, entryId, enabled, policy = {}) {
 
 /* ---- Build identity ---- */
 
-// build_info() -> { version, commit, dev }
+// build_info() -> { version, buildNumber, mode, commit }
 export function buildInfo() {
   return invoke('build_info');
 }
@@ -202,7 +208,7 @@ export const databaseChangedOnDisk = (id) =>
 
 // reload_database(id) -> entries
 export const reloadDatabase = (id) => invoke('reload_database', { id }).then(normEntries);
-/* ---- Touch ID (macOS) ---- */
+/* ---- Biometric unlock (macOS Touch ID, iOS Face ID / Touch ID) ---- */
 
 // biometric_status(id) -> { available, enrolled }
 // Asked when the unlock screen draws rather than cached: biometry disappears

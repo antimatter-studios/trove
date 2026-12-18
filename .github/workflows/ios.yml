@@ -15,6 +15,9 @@ on:
 permissions:
   contents: read
 
+# Every work job runs on Linux through the runner gate (<job>-gate on
+# antimatter-vps-gate, then the Linux label it answers).
+
 concurrency:
   group: ios-ci-${{ github.ref }}
   cancel-in-progress: true
@@ -28,7 +31,8 @@ jobs:
   # (adding any label to one reruns it).
   pipeline-gate:
     name: Pipeline gate
-    runs-on: ubuntu-latest
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
     outputs:
       run: ${{ steps.decide.outputs.run }}
     steps:
@@ -45,12 +49,21 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
+  changes-gate:
+    name: Detect changes runner gate
+    needs: pipeline-gate
+    if: needs.pipeline-gate.outputs.run == 'true'
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 changes }]
+
   # Trigger on every PR to main so the build reports a skipped check when irrelevant.
   changes:
     name: Detect iOS changes
-    needs: pipeline-gate
+    needs: [pipeline-gate, changes-gate]
     if: needs.pipeline-gate.outputs.run == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes-gate.outputs.runner }}
     outputs:
       ios: ${{ steps.filter.outputs.ios }}
     steps:
@@ -69,11 +82,20 @@ jobs:
               - '.buildbox.toml'
               - '.github/workflows/ios.yml'
 
+  build-gate:
+    name: Build iOS runner gate
+    needs: [pipeline-gate, changes]
+    if: needs.pipeline-gate.outputs.run == 'true' && needs.changes.outputs.ios == 'true'
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 build }]
+
   build:
     name: Build unsigned iOS app
-    needs: changes
-    if: needs.changes.outputs.ios == 'true'
-    runs-on: ubuntu-24.04
+    needs: [pipeline-gate, changes, build-gate]
+    if: needs.pipeline-gate.outputs.run == 'true' && needs.changes.outputs.ios == 'true'
+    runs-on: ${{ needs.build-gate.outputs.runner }}
     container:
       # Keep this image in sync with images.swift in .buildbox.toml.
       image: git.antimatter-studios.com/antimatter-studios/buildbox-apple-swift:61306ff0705753cf
@@ -92,6 +114,19 @@ jobs:
             /root/.cache/org.swift.swiftpm
           key: ios-${{ runner.arch }}-${{ hashFiles('.buildbox.toml', 'Cargo.lock', 'trove-app/src-tauri/Cargo.lock', 'trove-app/package-lock.json') }}
 
+      - name: Remove stale ARC crates-mirror config
+        # The ARC runner writes a crates-mirror source replacement into its
+        # runner workspace (/__w/.cargo/config.toml). Its sparse index can lag
+        # behind a newly locked crate version (tracing-core 0.1.37), breaking a
+        # fresh `cargo --locked`; remove configs above the checkout so cargo
+        # reads crates.io directly.
+        shell: bash
+        run: |
+          d=$(dirname "$GITHUB_WORKSPACE")
+          while [ "$d" != "/" ]; do
+            rm -f "$d/.cargo/config.toml"
+            d=$(dirname "$d")
+          done
       - name: Build Trove.app
         env:
           APPLE_SDK_TOKEN: ${{ secrets.APPLE_SDK_TOKEN }}
@@ -124,6 +159,36 @@ jobs:
                 }
               }'
 
+      - name: Python packages for the App Store Connect API
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            python3-jwt python3-cryptography >/dev/null
+
+      # Signs with the real identity and the App Store profile and uploads
+      # nothing, so a broken signing setup shows on the pull request rather than
+      # at release time. Skipped where the secrets are absent (forks).
+      - name: Sign with the App Store profile (no upload)
+        env:
+          APPLE_DIST_P12: ${{ secrets.APPLE_DIST_P12 }}
+          APPLE_DIST_P12_PASSWORD: ${{ secrets.APPLE_DIST_P12_PASSWORD }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        shell: bash
+        run: |
+          set -eu
+          if [ -z "$APPLE_DIST_P12" ]; then echo "No signing secrets here: skipping"; exit 0; fi
+          work="$RUNNER_TEMP/signing"
+          mkdir -p "$work"; chmod 700 "$work"; umask 077
+          printf '%s' "$APPLE_DIST_P12" | base64 --decode > "$work/dist.p12"
+          printf '%s' "$APPLE_DIST_P12_PASSWORD" > "$work/p12-password"
+          printf '%s\n' "$ASC_KEY_P8" > "$work/AuthKey.p8"
+          APPLE_DIST_P12_FILE="$work/dist.p12" APPLE_DIST_P12_PASSWORD_FILE="$work/p12-password" \
+            ASC_KEY_FILE="$work/AuthKey.p8" \
+            python3 trove-app/scripts/ios/testflight.py trove-app/build/ios/device/Trove.app --build-only
+          rm -rf "$work" trove-app/build/ios/device/Trove.ipa
+
       - name: Zip Trove.app
         working-directory: trove-app/build/ios/device
         run: python3 -m zipfile -c Trove.app.zip Trove.app
@@ -134,3 +199,31 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 7
+
+  # The one check main requires from this workflow (.github-guard), so jobs can
+  # be renamed, split into a matrix or path-filtered without stranding a merge.
+  # It fails when any job failed or was cancelled; a job skipped by its own
+  # condition is fine. On a draft (gate succeeded, run=false) it skips like
+  # everything else; if the gate itself fails, it runs and fails. It stays out
+  # of a run that was cancelled (a newer push or leaving draft replaces runs
+  # in progress), which always() would not.
+  result-gate:
+    name: iOS CI result runner gate
+    needs: pipeline-gate
+    if: ${{ !cancelled() && (needs.pipeline-gate.result != 'success' || needs.pipeline-gate.outputs.run == 'true') }}
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 result }]
+
+  result:
+    name: iOS CI
+    needs: [pipeline-gate, changes-gate, build-gate, result-gate, changes, build]
+    if: ${{ !cancelled() && (needs.pipeline-gate.result != 'success' || needs.pipeline-gate.outputs.run == 'true') }}
+    runs-on: ${{ needs.result-gate.outputs.runner }}
+    steps:
+      - name: Every job succeeded or was skipped by its own condition
+        run: |
+          for r in '${{ needs.pipeline-gate.result }}' '${{ needs.changes-gate.result }}' '${{ needs.build-gate.result }}' '${{ needs.result-gate.result }}' '${{ needs.changes.result }}' '${{ needs.build.result }}'; do
+            case "$r" in success|skipped) ;; *) echo "A job ended $r"; exit 1 ;; esac
+          done

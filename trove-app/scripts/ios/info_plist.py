@@ -21,6 +21,7 @@ ap.add_argument("--app-dir", required=True)
 ap.add_argument("--sdk", required=True)
 ap.add_argument("--platform", required=True, choices=["iphoneos", "iphonesimulator"])
 ap.add_argument("--min-ios", required=True)
+ap.add_argument("--version", default="")
 ap.add_argument("--build-number", default="")
 ap.add_argument("--partial", required=True)
 ap.add_argument("--output", required=True)
@@ -36,7 +37,7 @@ with open(os.path.join(a.sdk, "System/Library/CoreServices/SystemVersion.plist")
     sdk_build = plistlib.load(f)["ProductBuildVersion"]
 
 name = conf["productName"]
-version = conf["version"]
+version = a.version or conf["version"]
 info.update({
     "CFBundleDevelopmentRegion": "en",
     "CFBundleExecutable": name,
@@ -44,7 +45,7 @@ info.update({
     "CFBundleName": name,
     "CFBundleDisplayName": name,
     "CFBundleShortVersionString": version,
-    "CFBundleVersion": a.build_number or version,
+    "CFBundleVersion": a.build_number or "1",
     "CFBundleSupportedPlatforms": ["iPhoneOS" if a.platform == "iphoneos" else "iPhoneSimulator"],
     "MinimumOSVersion": a.min_ios,
     "UIDeviceFamily": [1, 2],

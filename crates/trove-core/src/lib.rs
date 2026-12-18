@@ -717,6 +717,20 @@ fn history_versions(entry: &keepass::db::EntryRef<'_>) -> Vec<(keepass::db::Entr
         .collect()
 }
 
+/// Replace an entry's history the way the keepass fork's `EntryMut::edit_history` did:
+/// the attachments only dropped versions used leave the database with them.
+/// `Entry::history` and `Database::remove_unused_attachments` are public in
+/// keepass 0.17.0 on crates.io, where the published trove-core resolves it
+/// (crates.io ignores `[patch]`), while `edit_history` is fork-only.
+fn set_history(
+    db: &mut keepass::Database,
+    id: keepass::db::EntryId,
+    history: keepass::db::History,
+) {
+    db.entry_mut(id).expect("entry exists").history = Some(history);
+    db.remove_unused_attachments();
+}
+
 /// The database settings a merge of entries and groups leaves alone, as they were
 /// in the file this handle last read or wrote: the base for merging another
 /// writer's changes to them.
@@ -1250,8 +1264,7 @@ impl Database {
                     for (version, _) in versions.into_iter().rev() {
                         kept.add_entry(version);
                     }
-                    let mut entry = self.inner.db.entry_mut(id).expect("entry exists");
-                    entry.edit_history(|history| *history = kept);
+                    set_history(&mut self.inner.db, id, kept);
                 }
                 continue;
             }
@@ -1314,8 +1327,7 @@ impl Database {
         for version in kept {
             ordered.add_entry(version);
         }
-        let mut entry = self.inner.db.entry_mut(id).expect("entry exists");
-        entry.edit_history(|history| *history = ordered);
+        set_history(&mut self.inner.db, id, ordered);
     }
 
     /// Put the histories a merge rewrote back in KeePassXC's order: the merge

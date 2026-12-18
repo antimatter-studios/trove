@@ -6,6 +6,8 @@
 # (vitest) and the Tauri Rust backend (fmt / clippy / test), built by its own
 # manifest against the workspace `trove-core` (path dep).
 #
+# Every work job runs on Linux through the runner gate (<job>-gate on
+# antimatter-vps-gate, then the Linux label it answers).
 # Runs on EVERY PR (no `paths:` filter) but gates the real jobs behind a
 # `changes` step: on a non-desktop PR the frontend/backend jobs skip, so their
 # `Frontend (vitest)` / `Backend (rust)` checks report `skipped` — which GitHub
@@ -50,7 +52,8 @@ jobs:
   # (adding any label to one reruns it).
   pipeline-gate:
     name: Pipeline gate
-    runs-on: ubuntu-latest
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
     # The workflow's default working directory is trove-app/, which does not
     # exist here: the gate checks nothing out.
     defaults:
@@ -75,11 +78,28 @@ jobs:
   # Detect whether this PR/push touches the desktop app. The real jobs below
   # gate on this, so they run only for desktop changes — but the workflow still
   # triggers on every PR, so the required checks always get reported.
-  changes:
-    name: changes
+  changes-gate:
+    name: changes runner gate
     needs: pipeline-gate
     if: needs.pipeline-gate.outputs.run == 'true'
-    runs-on: ubuntu-latest
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    # The workflow default working directory trove-app/ does not exist for a
+    # gate job (no checkout); run the pick step from the workspace root.
+    defaults:
+      run:
+        working-directory: .
+    steps: [{ id: pick, run: runner-gate pick linux-x64 changes }]
+
+  changes:
+    name: changes
+    needs: [pipeline-gate, changes-gate]
+    if: needs.pipeline-gate.outputs.run == 'true'
+    runs-on: ${{ needs.changes-gate.outputs.runner }}
+    defaults:
+      run:
+        working-directory: .
     outputs:
       desktop: ${{ steps.filter.outputs.desktop }}
     steps:
@@ -96,11 +116,25 @@ jobs:
               - 'crates/trove-core/**'
               - 'crates/troved/**'
 
+  frontend-gate:
+    name: Frontend runner gate
+    needs: [pipeline-gate, changes]
+    if: needs.pipeline-gate.outputs.run == 'true' && needs.changes.outputs.desktop == 'true'
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    # The workflow default working directory trove-app/ does not exist for a
+    # gate job (no checkout); run the pick step from the workspace root.
+    defaults:
+      run:
+        working-directory: .
+    steps: [{ id: pick, run: runner-gate pick linux-x64 frontend }]
+
   frontend:
     name: Frontend (vitest)
-    needs: changes
-    if: needs.changes.outputs.desktop == 'true'
-    runs-on: ubuntu-latest
+    needs: [pipeline-gate, changes, frontend-gate]
+    if: needs.pipeline-gate.outputs.run == 'true' && needs.changes.outputs.desktop == 'true'
+    runs-on: ${{ needs.frontend-gate.outputs.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -112,11 +146,25 @@ jobs:
       - run: npm run build
       - run: npm run test
 
+  backend-gate:
+    name: Backend runner gate
+    needs: [pipeline-gate, changes]
+    if: needs.pipeline-gate.outputs.run == 'true' && needs.changes.outputs.desktop == 'true'
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    # The workflow default working directory trove-app/ does not exist for a
+    # gate job (no checkout); run the pick step from the workspace root.
+    defaults:
+      run:
+        working-directory: .
+    steps: [{ id: pick, run: runner-gate pick linux-x64 backend }]
+
   backend:
     name: Backend (rust)
-    needs: changes
-    if: needs.changes.outputs.desktop == 'true'
-    runs-on: ubuntu-latest
+    needs: [pipeline-gate, changes, backend-gate]
+    if: needs.pipeline-gate.outputs.run == 'true' && needs.changes.outputs.desktop == 'true'
+    runs-on: ${{ needs.backend-gate.outputs.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -154,6 +202,19 @@ jobs:
       - name: Build frontend (required to compile the Rust crate)
         run: npm ci && npm run build
 
+      - name: Remove stale ARC crates-mirror config
+        # The ARC runner writes a crates-mirror source replacement into its
+        # runner workspace (/__w/.cargo/config.toml). Its sparse index can lag
+        # behind a newly locked crate version (tracing-core 0.1.37), breaking a
+        # fresh `cargo --locked`; remove configs above the checkout so cargo
+        # reads crates.io directly.
+        shell: bash
+        run: |
+          d=$(dirname "$GITHUB_WORKSPACE")
+          while [ "$d" != "/" ]; do
+            rm -f "$d/.cargo/config.toml"
+            d=$(dirname "$d")
+          done
       - name: cargo fmt --check
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
 
@@ -169,11 +230,25 @@ jobs:
   # pins — ever drifts from the workspace version. It runs on every PR (not gated
   # behind `changes.desktop`), so a core release bump that forgets the desktop is
   # caught immediately, not on the next desktop PR.
-  version-lockstep:
-    name: Version lockstep
+  version-lockstep-gate:
+    name: Version lockstep runner gate
     needs: pipeline-gate
     if: needs.pipeline-gate.outputs.run == 'true'
-    runs-on: ubuntu-latest
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    # The workflow default working directory trove-app/ does not exist for a
+    # gate job (no checkout); run the pick step from the workspace root.
+    defaults:
+      run:
+        working-directory: .
+    steps: [{ id: pick, run: runner-gate pick linux-x64 version-lockstep }]
+
+  version-lockstep:
+    name: Version lockstep
+    needs: [pipeline-gate, version-lockstep-gate]
+    if: needs.pipeline-gate.outputs.run == 'true'
+    runs-on: ${{ needs.version-lockstep-gate.outputs.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: desktop version + lock trove-core must equal the workspace version
@@ -195,3 +270,40 @@ jobs:
           [ "$tc"   = "$ws" ] || { echo "::error::src-tauri/tauri.conf.json version ($tc) != workspace ($ws)"; fail=1; }
           [ "$core" = "$ws" ] || { echo "::error::Cargo.lock pins trove-core $core != workspace $ws — run: cargo update --manifest-path trove-app/src-tauri/Cargo.toml && commit the lock"; fail=1; }
           exit $fail
+
+  # The one check main requires from this workflow (.github-guard), so jobs can
+  # be renamed, split into a matrix or path-filtered without stranding a merge.
+  # It fails when any job failed or was cancelled; a job skipped by its own
+  # condition is fine. On a draft (gate succeeded, run=false) it skips like
+  # everything else; if the gate itself fails, it runs and fails. It stays out
+  # of a run that was cancelled (a newer push or leaving draft replaces runs
+  # in progress), which always() would not.
+  result-gate:
+    name: Desktop CI result runner gate
+    needs: pipeline-gate
+    if: ${{ !cancelled() && (needs.pipeline-gate.result != 'success' || needs.pipeline-gate.outputs.run == 'true') }}
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    # The workflow default working directory trove-app/ does not exist for a
+    # gate job (no checkout); run the pick step from the workspace root.
+    defaults:
+      run:
+        working-directory: .
+    steps: [{ id: pick, run: runner-gate pick linux-x64 result }]
+
+  result:
+    name: Desktop CI
+    needs: [pipeline-gate, changes-gate, frontend-gate, backend-gate, version-lockstep-gate, result-gate, changes, frontend, backend, version-lockstep]
+    if: ${{ !cancelled() && (needs.pipeline-gate.result != 'success' || needs.pipeline-gate.outputs.run == 'true') }}
+    runs-on: ${{ needs.result-gate.outputs.runner }}
+    # No checkout here, so not the workflow's default trove-app/ directory.
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Every job succeeded or was skipped by its own condition
+        run: |
+          for r in '${{ needs.pipeline-gate.result }}' '${{ needs.changes-gate.result }}' '${{ needs.frontend-gate.result }}' '${{ needs.backend-gate.result }}' '${{ needs.version-lockstep-gate.result }}' '${{ needs.result-gate.result }}' '${{ needs.changes.result }}' '${{ needs.frontend.result }}' '${{ needs.backend.result }}' '${{ needs.version-lockstep.result }}'; do
+            case "$r" in success|skipped) ;; *) echo "A job ended $r"; exit 1 ;; esac
+          done

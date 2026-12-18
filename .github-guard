@@ -1,0 +1,15 @@
+# .github-guard — declarations github-guard reads (see the github-guard skill
+# in antimatter-studios/agent-skills). git-config format: check with
+#   git config -f .github-guard --list
+
+# What must pass before main takes a merge: each workflow's always-reporting
+# result job, so jobs can be renamed or path-filtered without stranding a merge.
+[checks]
+	required = CI
+	required = Desktop CI
+	required = iOS CI
+
+# Let PRs ask for auto-merge; the auto-merge workflow asks on each ready
+# same-repository PR once the required checks above pass.
+[merge]
+	auto = true

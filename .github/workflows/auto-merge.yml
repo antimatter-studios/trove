@@ -1,0 +1,23 @@
+# Ask GitHub to squash-merge ready same-repository PRs into main once their
+# required checks pass. Only asks when .github-guard on main declares
+# merge.auto = true; the action refuses forks, non-default bases and drafts.
+name: auto-merge
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  auto-merge-gate:
+    name: Auto-merge runner gate
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 auto-merge }]
+
+  auto-merge:
+    needs: auto-merge-gate
+    runs-on: ${{ needs.auto-merge-gate.outputs.runner }}
+    steps:
+      - uses: antimatter-studios/agent-skills/.github/actions/auto-merge@79d737fe3f6c8598f482b36c6925015130c65a4f # pinned by SHA

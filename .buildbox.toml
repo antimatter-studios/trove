@@ -1,12 +1,16 @@
-# Builds that run in pinned buildbox images, the same way on any x86-64 machine
-# with Docker: a pipeline runner or the homelab.
+# Builds that run in pinned buildbox images, the same way on any machine with
+# Docker: a Linux pipeline runner or homelab (x86-64), or a Mac.
 #   buildbox run ios      Trove for iPhone, unsigned (trove-app/build/ios/device/Trove.app)
+#   buildbox run mac      Trove for macOS universal, unsigned .app (trove-app/src-tauri/target/release/bundle/macos/Trove.app)
 # See https://git.antimatter-studios.com/antimatter-studios/buildbox
 
 [images]
 # The tag is a hash of the image's definition (x86-64). It carries Swift, xtool,
 # rcodesign, and Rust with the iOS targets, a cc that is clang, and accord.
 swift = "git.antimatter-studios.com/antimatter-studios/buildbox-apple-swift:61306ff0705753cf"
+# Apple image: Rust with both macOS targets, Zig + cargo-zigbuild, rcodesign,
+# apple-bundle/sign/notarize, Node and python3. SDK fetched at run time.
+apple = "git.antimatter-studios.com/antimatter-studios/buildbox-apple:9f6ba6abbe3c28ac"
 
 [targets.ios]
 image = "swift"
@@ -14,8 +18,8 @@ run = "trove-app/scripts/ios/build.sh"
 outputs = ["trove-app/build/ios/device/Trove.app"]
 env = { IOS_PLATFORM = "device" }
 
-# xtool's Darwin SDK for the x86-64 Linux hosts builds run on (pipeline
-# runners and the homelab).
+# xtool's Darwin SDK for x86-64 Linux hosts (pipeline runners and the
+# homelab). An arm64 host needs the apple-sdk-xtool-linux-arm64 package.
 [[targets.ios.sdks]]
 package = "apple-sdk-xtool-linux-x86_64"
 version = "27.2"
@@ -23,3 +27,19 @@ file = "darwin.xtoolsdk.tar.xz"
 sha256 = "b90b7dc2cb290ce5cbbae9d434ba463831a888e6abd29d1237bfc11f71a98868"
 env = "XTOOL_SDK"
 install = "xtool"
+
+# macOS universal desktop bundle built on Linux: cross-compiles both Rust
+# targets with cargo-zigbuild against the macOS SDK, combines them with
+# rcodesign macho-universal-create, and assembles Trove.app with apple-bundle.
+[targets.mac]
+image = "apple"
+run = "scripts/build-desktop-macos.sh"
+outputs = ["trove-app/src-tauri/target/release/bundle/macos"]
+env = { CARGO_BUILD_JOBS = "4" }
+
+[[targets.mac.sdks]]
+package = "apple-sdk-macos"
+version = "27.2"
+file = "MacOSX27.2.sdk.tar.xz"
+sha256 = "61967601fbb875aa5f0ca9a91dd4169f9fe47a8947ecbc2c2fe2b1016d86fcad"
+env = "SDKROOT"

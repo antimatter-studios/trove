@@ -1,14 +1,19 @@
 # trove CI
 #
 # Triggers on push / pull_request against `main` and on manual dispatch.
-# Jobs:
-#   - Test (ubuntu-latest, macos-latest): cargo test --workspace --locked
-#   - Clippy (ubuntu-latest):              cargo clippy ... -- -D warnings (--no-deps)
-#   - Fmt (ubuntu-latest):                 cargo fmt --all -- --check
-#   - Semver (ubuntu-latest):              cargo semver-checks on trove-core
-#   - Fuzz lockfile (ubuntu-latest):       crates/troved/fuzz/Cargo.lock resolves --locked
-#   - Deny (ubuntu-latest):                cargo deny: licences, bans, sources
-#   - Audit (ubuntu-latest):               cargo audit (advisory check)
+# Jobs — every work job goes through the runner gate (<job>-gate on
+# antimatter-vps-gate, then runs on the Linux label it answers):
+#   - Test (ubuntu-latest):                cargo test --workspace --locked + darwin/windows-gnu cargo check
+#   - Build (windows-gnu cross-check):     compile-check windows targets on Linux
+#   - Clippy:                              cargo clippy ... -- -D warnings (--no-deps)
+#   - Fmt:                                 cargo fmt --all -- --check
+#   - Semver:                              cargo semver-checks on trove-core
+#   - Fuzz lockfile:                       crates/troved/fuzz/Cargo.lock resolves --locked
+#   - Deny:                                cargo deny: licences, bans, sources
+#   - Audit:                               cargo audit (advisory check)
+#
+# No GitHub macOS or Windows runners: every job is Linux, selected through the
+# runner gate (antimatter-vps-gate -> runner-gate pick linux-x64).
 #
 # Notes:
 #   * `--locked` everywhere so a stale Cargo.lock fails CI.
@@ -65,7 +70,8 @@ jobs:
   # (adding any label to one reruns it).
   pipeline-gate:
     name: Pipeline gate
-    runs-on: ubuntu-latest
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
     outputs:
       run: ${{ steps.decide.outputs.run }}
     steps:
@@ -82,15 +88,20 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
-  test:
-    name: Test (${{ matrix.os }})
+  test-gate:
+    name: Test runner gate
     needs: pipeline-gate
     if: needs.pipeline-gate.outputs.run == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 test }]
+
+  test:
+    name: Test (ubuntu-latest)
+    needs: [pipeline-gate, test-gate]
+    if: needs.pipeline-gate.outputs.run == 'true'
+    runs-on: ${{ needs.test-gate.outputs.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -99,7 +110,6 @@ jobs:
         uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
 
       - name: Install system tools (Ubuntu)
-        if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -107,15 +117,8 @@ jobs:
             git \
             openssh-client \
             keepassxc
-        # macOS GitHub runners ship with gpg, git, ssh-keygen, ssh-add already.
-
-      # keepassxc-cli is the mandatory third-party oracle for the cross-tool
-      # conformance + interop tests — they hard-fail (never skip) if it's
-      # absent. Ubuntu gets it from apt above; macOS from the cask (the CLI
-      # lives inside the .app bundle, which the test harness's discovery checks).
-      - name: Install keepassxc-cli (macOS)
-        if: matrix.os == 'macos-latest'
-        run: brew install --cask keepassxc
+        # keepassxc-cli is the mandatory third-party oracle for the cross-tool
+        # conformance + interop tests — they hard-fail (never skip) if absent.
 
       # pykeepass is the third KeePass implementation in the conformance
       # matrix and interop tests. Pinned; a venv first on PATH keeps it off the
@@ -134,19 +137,27 @@ jobs:
           command -v git
           command -v ssh-keygen
           command -v ssh-add
-          if [ "$RUNNER_OS" = "macOS" ]; then
-            "/Applications/KeePassXC.app/Contents/MacOS/keepassxc-cli" --version
-          else
-            keepassxc-cli --version
-          fi
+          keepassxc-cli --version
 
       - name: Cargo cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Include OS + Cargo.lock hash so each runner gets its own cache slot.
-          key: ${{ matrix.os }}-test-${{ hashFiles('**/Cargo.lock') }}
+          key: ubuntu-latest-test-${{ hashFiles('**/Cargo.lock') }}
           shared-key: test
 
+      - name: Remove stale ARC crates-mirror config
+        # The ARC runner writes a crates-mirror source replacement into its
+        # runner workspace (/__w/.cargo/config.toml). Its sparse index can lag
+        # behind a newly locked crate version (tracing-core 0.1.37), breaking a
+        # fresh `cargo --locked`; remove configs above the checkout so cargo
+        # reads crates.io directly.
+        shell: bash
+        run: |
+          d=$(dirname "$GITHUB_WORKSPACE")
+          while [ "$d" != "/" ]; do
+            rm -f "$d/.cargo/config.toml"
+            d=$(dirname "$d")
+          done
       - name: cargo test
         env:
           TROVE_REQUIRE_KEEPASSXC: "1"
@@ -170,20 +181,45 @@ jobs:
       # The software LocalChallenge provider exercises the full derivation
       # without hardware; the real-device test stays #[ignore]d.
       - name: cargo test (yubikey feature, software provider)
-        if: runner.os == 'Linux'
         run: |
           cargo test -p trove-core --features yubikey --locked
           cargo check -p trove-cli --features yubikey --locked
 
-  # Windows is supported by compiling to native named-pipe IPC. We build the
-  # shipping binaries (not the test suite — some integration-test helpers are
-  # Unix-socket specific) so a regression in the cross-platform `ipc` layer
-  # fails CI here rather than only on a release tag.
-  build-windows:
-    name: Build (windows)
+      # Keep macOS and Windows compile coverage without GitHub macOS/Windows
+      # runners: cargo check cross-compiles their Rust targets on Linux (no
+      # native linker or OS is needed for check). The old macOS test leg and
+      # native Windows build job were replaced by these checks.
+      - name: Cross-check darwin and windows-gnu targets on Linux
+        run: |
+          set -eux
+          rustup target add \
+            aarch64-apple-darwin \
+            x86_64-apple-darwin \
+            x86_64-pc-windows-gnu
+          for target in aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-gnu; do
+            cargo check --locked --target "$target" -p trove-cli -p troved -p trove-core
+          done
+
+  build-windows-gate:
+    name: Windows cross-check runner gate
     needs: pipeline-gate
     if: needs.pipeline-gate.outputs.run == 'true'
-    runs-on: windows-latest
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 build-windows }]
+
+  # Windows is supported by compiling to native named-pipe IPC. Native Windows
+  # execution needs a Windows kernel (named pipes and the owner-only pipe ACL
+  # test cannot run on Linux), so this job compile-checks the windows-gnu
+  # target on Linux instead of using a windows-latest runner. The runtime ACL
+  # test remains a documented gap; the cross-target check catches IPC/API
+  # compilation regressions on every PR.
+  build-windows:
+    name: Build (windows-gnu cross-check)
+    needs: [pipeline-gate, build-windows-gate]
+    if: needs.pipeline-gate.outputs.run == 'true'
+    runs-on: ${{ needs.build-windows-gate.outputs.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -194,20 +230,42 @@ jobs:
       - name: Cargo cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: windows-build-${{ hashFiles('**/Cargo.lock') }}
+          key: windows-gnu-${{ hashFiles('**/Cargo.lock') }}
           shared-key: windows
 
-      - name: cargo build (trove + troved)
-        run: cargo build --locked -p trove-cli -p troved
+      - name: Remove stale ARC crates-mirror config
+        # The ARC runner writes a crates-mirror source replacement into its
+        # runner workspace (/__w/.cargo/config.toml). Its sparse index can lag
+        # behind a newly locked crate version (tracing-core 0.1.37), breaking a
+        # fresh `cargo --locked`; remove configs above the checkout so cargo
+        # reads crates.io directly.
+        shell: bash
+        run: |
+          d=$(dirname "$GITHUB_WORKSPACE")
+          while [ "$d" != "/" ]; do
+            rm -f "$d/.cargo/config.toml"
+            d=$(dirname "$d")
+          done
+      - name: Cross-check trove + troved for x86_64-pc-windows-gnu
+        run: |
+          set -eux
+          rustup target add x86_64-pc-windows-gnu
+          cargo check --locked --target x86_64-pc-windows-gnu -p trove-cli -p troved
 
-      - name: Test owner-only named-pipe ACL
-        run: cargo test --locked -p troved --lib ipc::windows_imp::security::tests::pipe_owner_can_connect_to_owner_only_pipe
+  clippy-gate:
+    name: Clippy runner gate
+    needs: pipeline-gate
+    if: needs.pipeline-gate.outputs.run == 'true'
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 clippy }]
 
   clippy:
     name: Clippy
-    needs: pipeline-gate
     if: needs.pipeline-gate.outputs.run == 'true'
-    runs-on: ubuntu-latest
+    needs: [pipeline-gate, clippy-gate]
+    runs-on: ${{ needs.clippy-gate.outputs.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -223,15 +281,37 @@ jobs:
           key: ubuntu-latest-clippy-${{ hashFiles('**/Cargo.lock') }}
           shared-key: clippy
 
+      - name: Remove stale ARC crates-mirror config
+        # The ARC runner writes a crates-mirror source replacement into its
+        # runner workspace (/__w/.cargo/config.toml). Its sparse index can lag
+        # behind a newly locked crate version (tracing-core 0.1.37), breaking a
+        # fresh `cargo --locked`; remove configs above the checkout so cargo
+        # reads crates.io directly.
+        shell: bash
+        run: |
+          d=$(dirname "$GITHUB_WORKSPACE")
+          while [ "$d" != "/" ]; do
+            rm -f "$d/.cargo/config.toml"
+            d=$(dirname "$d")
+          done
       - name: cargo clippy
         # --no-deps skips the vendored keepass crate's pre-existing warnings.
         run: cargo clippy --workspace --all-targets --locked --no-deps -- -D warnings
 
-  fmt:
-    name: Fmt
+  fmt-gate:
+    name: Fmt runner gate
     needs: pipeline-gate
     if: needs.pipeline-gate.outputs.run == 'true'
-    runs-on: ubuntu-latest
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 fmt }]
+
+  fmt:
+    name: Fmt
+    if: needs.pipeline-gate.outputs.run == 'true'
+    needs: [pipeline-gate, fmt-gate]
+    runs-on: ${{ needs.fmt-gate.outputs.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -246,11 +326,20 @@ jobs:
         # workflow (manual dispatch) or `cargo fmt --all` locally.
         run: cargo fmt --all -- --check
 
-  fuzz-lock:
-    name: Fuzz lockfile
+  fuzz-lock-gate:
+    name: Fuzz lockfile runner gate
     needs: pipeline-gate
     if: needs.pipeline-gate.outputs.run == 'true'
-    runs-on: ubuntu-latest
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 fuzz-lock }]
+
+  fuzz-lock:
+    name: Fuzz lockfile
+    if: needs.pipeline-gate.outputs.run == 'true'
+    needs: [pipeline-gate, fuzz-lock-gate]
+    runs-on: ${{ needs.fuzz-lock-gate.outputs.runner }}
     # crates/troved/fuzz is its own workspace with its own Cargo.lock, which
     # nothing else builds on a PR. The nightly fuzz run fetches with --locked,
     # so a version bump or a troved dependency change that skips this lock
@@ -259,20 +348,48 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Install Rust toolchain (stable)
+        # The gate-selected self-hosted runner has no default rustup toolchain;
+        # install stable like every other cargo job does.
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+
+      - name: Remove stale ARC crates-mirror config
+        shell: bash
+        run: |
+          d=$(dirname "$GITHUB_WORKSPACE")
+          while [ "$d" != "/" ]; do
+            rm -f "$d/.cargo/config.toml"
+            d=$(dirname "$d")
+          done
+
       - name: Fuzz crate's Cargo.lock is current
         run: |
           cargo metadata --locked --format-version 1 \
             --manifest-path crates/troved/fuzz/Cargo.toml > /dev/null \
             || { echo "::error::crates/troved/fuzz/Cargo.lock is stale; run: cargo update --manifest-path crates/troved/fuzz/Cargo.toml --workspace, and commit it"; exit 1; }
 
-  deny:
-    name: Deny (${{ matrix.graph }})
+  deny-gate:
+    name: Deny runner gate
     needs: pipeline-gate
     if: needs.pipeline-gate.outputs.run == 'true'
-    runs-on: ubuntu-latest
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 deny }]
+
+  deny:
+    name: Deny (${{ matrix.graph }})
+    if: needs.pipeline-gate.outputs.run == 'true'
+    needs: [pipeline-gate, deny-gate]
+    runs-on: ${{ needs.deny-gate.outputs.runner }}
     # Licences, bans and sources per deny.toml. Advisories stay with the
     # Audit job. The desktop crate has its own lockfile, so it's checked
     # separately against the same policy.
+    #
+    # cargo-deny is installed with cargo rather than through
+    # EmbarkStudios/cargo-deny-action: that action builds its image from
+    # Docker Hub's `rust`, and Docker Hub rate-limits GitHub's runner IPs
+    # (HTTP 401/429), failing the check before cargo-deny runs.
     strategy:
       fail-fast: false
       matrix:
@@ -285,21 +402,42 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: cargo deny
-        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+      - name: Install Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          manifest-path: ${{ matrix.manifest }}
-          command: check bans licenses sources
-          arguments: --config deny.toml
-          # The action image's own cargo predates multi-line inline tables
-          # (troved's windows-sys dependency) and can't read the manifests.
-          rust-version: stable
+          key: ubuntu-latest-deny-${{ hashFiles('**/Cargo.lock') }}
+          shared-key: deny
+          # Cache the cargo-deny build and crates across runs.
+          cache-all-crates: true
+
+      - name: Install cargo-deny
+        run: |
+          if ! command -v cargo-deny >/dev/null 2>&1; then
+            cargo install --locked cargo-deny
+          fi
+
+      - name: cargo deny
+        run: |
+          cargo deny --manifest-path "${{ matrix.manifest }}" --config deny.toml \
+            check bans licenses sources
+
+  semver-gate:
+    name: Semver runner gate
+    needs: pipeline-gate
+    if: needs.pipeline-gate.outputs.run == 'true'
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 semver }]
 
   semver:
     name: Semver (trove-core)
-    needs: pipeline-gate
     if: needs.pipeline-gate.outputs.run == 'true'
-    runs-on: ubuntu-latest
+    needs: [pipeline-gate, semver-gate]
+    runs-on: ${{ needs.semver-gate.outputs.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -324,9 +462,23 @@ jobs:
             cargo install --locked cargo-semver-checks
           fi
 
+      - name: Remove stale ARC crates-mirror config
+        # The ARC runner writes a crates-mirror source replacement into its
+        # runner workspace (/__w/.cargo/config.toml). Its sparse index can lag
+        # behind a newly locked crate version (tracing-core 0.1.37), breaking a
+        # fresh `cargo --locked`; remove configs above the checkout so cargo
+        # reads crates.io directly.
+        shell: bash
+        run: |
+          d=$(dirname "$GITHUB_WORKSPACE")
+          while [ "$d" != "/" ]; do
+            rm -f "$d/.cargo/config.toml"
+            d=$(dirname "$d")
+          done
       - name: cargo semver-checks
         # Each change is checked against the code it lands on: the PR's base,
-        # or the previous main commit on a push. Checking against the last
+        # the merge queue's main commit, or the previous main commit on a
+        # push. Checking against the last
         # crates.io release instead would fail every PR after a deliberate
         # break until the next release. A manual run checks against crates.io.
         #
@@ -340,18 +492,18 @@ jobs:
         # Cargo.lock, and the `yubikey` feature's `challenge_response`
         # doesn't build against the newest `nusb`.
         env:
-          HEADER: ${{ github.event.pull_request.title || github.event.head_commit.message }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEADER: ${{ github.event.pull_request.title || github.event.merge_group.head_commit.message || github.event.head_commit.message }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           header=$(printf '%s\n' "$HEADER" | head -n1)
           version=$(cargo metadata --no-deps --format-version 1 --locked |
             jq -r '.packages[] | select(.name == "trove-core") | .version')
           if [[ "$header" =~ ^[a-z]+(\([^\)]*\))?!: ]]; then
-            release=major
+            release="major"
           elif [[ "$version" == 0.* ]]; then
-            release=patch
+            release="patch"
           else
-            release=minor
+            release="minor"
           fi
           baseline=()
           if [[ -n "$BASE" && ! "$BASE" =~ ^0+$ ]]; then
@@ -361,11 +513,20 @@ jobs:
           cargo semver-checks --package trove-core --default-features \
             --release-type "$release" "${baseline[@]}"
 
-  audit:
-    name: Audit
+  audit-gate:
+    name: Audit runner gate
     needs: pipeline-gate
     if: needs.pipeline-gate.outputs.run == 'true'
-    runs-on: ubuntu-latest
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 audit }]
+
+  audit:
+    name: Audit
+    if: needs.pipeline-gate.outputs.run == 'true'
+    needs: [pipeline-gate, audit-gate]
+    runs-on: ${{ needs.audit-gate.outputs.runner }}
     # Surfaced but non-blocking: the vendored keepass fork may carry advisories
     # we don't want to gate every PR on. Review failures manually.
     continue-on-error: true
@@ -404,3 +565,31 @@ jobs:
         # workspace (own Cargo.lock) and never enters this audited graph. Shipped
         # code is on `keepass` 0.13 / quick-xml 0.41.
         run: cargo audit --ignore RUSTSEC-2023-0071
+
+  # The one check main requires from this workflow (.github-guard), so jobs can
+  # be renamed, split into a matrix or path-filtered without stranding a merge.
+  # It fails when any job failed or was cancelled; a job skipped by its own
+  # condition is fine. On a draft (gate succeeded, run=false) it skips like
+  # everything else; if the gate itself fails, it runs and fails. It stays out
+  # of a run that was cancelled (a newer push or leaving draft replaces runs
+  # in progress), which always() would not.
+  result-gate:
+    name: CI result runner gate
+    needs: pipeline-gate
+    if: ${{ !cancelled() && (needs.pipeline-gate.result != 'success' || needs.pipeline-gate.outputs.run == 'true') }}
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 result }]
+
+  result:
+    name: CI
+    needs: [pipeline-gate, test-gate, build-windows-gate, clippy-gate, fmt-gate, fuzz-lock-gate, deny-gate, semver-gate, audit-gate, result-gate, test, build-windows, clippy, fmt, fuzz-lock, deny, semver, audit]
+    if: ${{ !cancelled() && (needs.pipeline-gate.result != 'success' || needs.pipeline-gate.outputs.run == 'true') }}
+    runs-on: ${{ needs.result-gate.outputs.runner }}
+    steps:
+      - name: Every job succeeded or was skipped by its own condition
+        run: |
+          for r in '${{ needs.pipeline-gate.result }}' '${{ needs.test-gate.result }}' '${{ needs.build-windows-gate.result }}' '${{ needs.clippy-gate.result }}' '${{ needs.fmt-gate.result }}' '${{ needs.fuzz-lock-gate.result }}' '${{ needs.deny-gate.result }}' '${{ needs.semver-gate.result }}' '${{ needs.audit-gate.result }}' '${{ needs.result-gate.result }}' '${{ needs.test.result }}' '${{ needs.build-windows.result }}' '${{ needs.clippy.result }}' '${{ needs.fmt.result }}' '${{ needs.fuzz-lock.result }}' '${{ needs.deny.result }}' '${{ needs.semver.result }}' '${{ needs.audit.result }}'; do
+            case "$r" in success|skipped) ;; *) echo "A job ended $r"; exit 1 ;; esac
+          done

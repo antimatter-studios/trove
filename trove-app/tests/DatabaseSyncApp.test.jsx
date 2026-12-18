@@ -21,7 +21,7 @@ beforeEach(() => {
       case 'list_entries': return [entry];
       case 'get_entry_detail': return { notes: '', fields: [], password: 'hidden' };
       case 'get_settings': return {};
-      case 'build_info': return { version: 'test' };
+      case 'build_info': return { version: 'test', buildNumber: '', mode: '', commit: '' };
       case 'database_changed_on_disk': return false;
       case 'list_revision_entries': return [{ id: entry.id, title: entry.title, path: entry.path, token: args.id }];
       case 'get_entry_revisions': return [{ index: null, token: args.id, modified: entry.modified, fields: [{ name: 'Password', value: args.id + '-secret', protected: true }], attachments: [], properties: {} }];
@@ -33,6 +33,12 @@ beforeEach(() => {
 describe('database sync app navigation', () => {
   it('opens real history from the entry toolbar and returns from sync to groups', async () => {
     const { container } = render(<App />);
+    const card = await waitFor(() => {
+      const el = container.querySelector('.home-db-card');
+      if (!el) throw new Error('no home database card yet');
+      return el;
+    });
+    fireEvent.click(card.querySelector('.home-db-action'));
     fireEvent.click(await screen.findByRole('button', { name: 'Entry history' }));
     expect(await screen.findByRole('dialog', { name: 'Entry history' })).toBeInTheDocument();
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('get_entry_revisions', { id: 'left', entryId: 'entry' }));

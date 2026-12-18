@@ -25,14 +25,9 @@
 //!
 //! 1. Parse the S-expression, extract `e` and `s`.
 //! 2. ECDH: `shared_x = X25519(our_secret_scalar, ephemeral_e)`.
-//! 3. KDF (RFC 6637 §8): `Z = SHA(0x00 0x00 0x00 0x01 || shared_x ||
-//!    "Anonymous Sender    " || subkey_fingerprint)`. Take the first N
-//!    bytes for the wrapping AES key, where N depends on `kdf_sym_algo`
-//!    (16 for AES-128, 24 for AES-192, 32 for AES-256).
-//! 4. AES Key Wrap (RFC 3394) unwrap of `s` with key `Z[..N]` produces
-//!    the unpadded `algo || session_key_bytes || checksum || padding`.
-//! 5. Strip OpenPGP-style PKCS#5-ish padding (RFC 6637 §13).
-//! 6. Return the still-prefixed `algo || session_key_bytes || checksum`.
+//! 3. Return the raw 32-byte X25519 shared secret X as the PKDECRYPT
+//!    `value` S-expression. GnuPG's pk_ecdh_decrypt does the RFC 6637 KDF
+//!    and AES Key Wrap unwrap of `s` itself.
 //!
 //! ## Honest scope
 //!
@@ -42,10 +37,11 @@
 //! cipher suites other than AES-128/192/256-KW are out of scope and will
 //! cleanly error out.
 
-use aes_kw::{KeyInit as _, KwAes128, KwAes192, KwAes256, IV_LEN};
-use sha2::{Digest, Sha256, Sha384, Sha512};
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::Zeroizing;
+
+#[cfg(test)]
+use aes_kw::{KeyInit as _, KwAes128, KwAes256};
 
 /// Errors returned by ECDH decrypt. Mapped to a single `decrypt_failed`
 /// Assuan ERR by the caller — we keep them detailed for logs only.
@@ -179,16 +175,16 @@ fn read_decimal_prefix(blob: &[u8], p: usize) -> Option<(usize, usize)> {
 /// `secret_le` is the 32-byte X25519 scalar in **little-endian** (the form
 /// `x25519-dalek::StaticSecret::from([u8; 32])` wants).
 ///
-/// On success returns `algo_byte || session_key_bytes || 2-byte checksum`,
-/// which is precisely what gpg expects to read back inside the `(5:value ...)`
-/// outer wrapper.
+/// On success returns the 32-byte X25519 shared secret X, which gpg expects
+/// to read back inside the `(5:value ...)` outer wrapper and then derives the
+/// KEK and unwraps the session key itself.
 pub fn ecdh_decrypt(
     ciphertext_sexp: &[u8],
     secret_le: &[u8; 32],
-    public_q: &[u8; 32],
-    fingerprint: &[u8; 20],
-    kdf_hash_algo: u8,
-    kdf_sym_algo: u8,
+    _public_q: &[u8; 32],
+    _fingerprint: &[u8; 20],
+    _kdf_hash_algo: u8,
+    _kdf_sym_algo: u8,
 ) -> Result<Vec<u8>, DecryptError> {
     let parsed = parse_ecdh_ciphertext(ciphertext_sexp)?;
     // `e` should be 33 bytes (0x40 prefix + 32-byte point) or 32 raw.
@@ -216,111 +212,12 @@ pub fn ecdh_decrypt(
     let mut shared_x = Zeroizing::new([0u8; 32]);
     shared_x.copy_from_slice(shared.as_bytes());
 
-    // The KDF "params" block is the concatenation of (curve oid w/ length
-    // prefix || pubkey-algo || kdf-params-spec || "Anonymous Sender    " ||
-    // fingerprint). Modern gpg-agent provides this as `kdf-params` directly
-    // in the enc-val S-expression, eliminating any chance for us to derive
-    // it incorrectly. When it's missing (older clients) we reconstruct.
-    const ANONYMOUS_SENDER: &[u8; 20] = b"Anonymous Sender    ";
-    const CV25519_OID: [u8; 10] = [0x2B, 0x06, 0x01, 0x04, 0x01, 0x97, 0x55, 0x01, 0x05, 0x01];
-    // Hash and sym algos: prefer the wire-supplied values where present.
-    let hash_id = parsed.h.unwrap_or(kdf_hash_algo);
-    let sym_id = parsed.c.unwrap_or(kdf_sym_algo);
-
-    let kdf_params_block: Vec<u8> = if let Some(p) = &parsed.kdf_params {
-        p.clone()
-    } else {
-        let mut v = Vec::with_capacity(11 + 1 + 4 + 20 + 20);
-        v.push(CV25519_OID.len() as u8);
-        v.extend_from_slice(&CV25519_OID);
-        v.push(18); // ECDH algo id
-        v.push(3); // KDF params length
-        v.push(0x01); // reserved
-        v.push(kdf_hash_algo);
-        v.push(kdf_sym_algo);
-        v.extend_from_slice(ANONYMOUS_SENDER);
-        v.extend_from_slice(fingerprint);
-        v
-    };
-    let _ = public_q; // recipient pubkey is implicit in the kdf-params fingerprint
-
-    let mut kdf_input: Vec<u8> = Vec::with_capacity(4 + 32 + kdf_params_block.len());
-    kdf_input.extend_from_slice(&[0x00, 0x00, 0x00, 0x01]);
-    kdf_input.extend_from_slice(shared_x.as_ref());
-    kdf_input.extend_from_slice(&kdf_params_block);
-
-    // Hash. RFC 6637: 8=SHA-256, 9=SHA-384, 10=SHA-512.
-    let kek_full = Zeroizing::new(match hash_id {
-        8 => {
-            let mut h = Sha256::new();
-            h.update(&kdf_input);
-            h.finalize().to_vec()
-        }
-        9 => {
-            let mut h = Sha384::new();
-            h.update(&kdf_input);
-            h.finalize().to_vec()
-        }
-        10 => {
-            let mut h = Sha512::new();
-            h.update(&kdf_input);
-            h.finalize().to_vec()
-        }
-        other => return Err(DecryptError::UnsupportedHash(other)),
-    });
-
-    // Truncate to AES key length per `c` symmetric id.
-    let kek_len = match sym_id {
-        7 => 16,
-        8 => 24,
-        9 => 32,
-        other => return Err(DecryptError::UnsupportedSym(other)),
-    };
-    if kek_full.len() < kek_len {
-        return Err(DecryptError::Malformed(format!(
-            "hash output {} shorter than required KEK {}",
-            kek_full.len(),
-            kek_len
-        )));
-    }
-    let kek = &kek_full[..kek_len];
-
-    // The `s` MPI starts with a 1-byte length prefix that equals
-    // `len - 1`: the rest is the AES Key Wrap input (multiple of 8). gpg's
-    // pkdecrypt.c verifies this and strips it before unwrap. Mirror.
-    if parsed.s.is_empty() || (parsed.s[0] as usize) != parsed.s.len() - 1 {
-        return Err(DecryptError::Malformed(format!(
-            "encrypted session key length-prefix mismatch (first byte {}, len {})",
-            parsed.s.first().copied().unwrap_or(0),
-            parsed.s.len()
-        )));
-    }
-    let aeskw_input = &parsed.s[1..];
-
-    // AES Key Wrap unwrap (RFC 3394).
-    let output_len = aeskw_input
-        .len()
-        .checked_sub(IV_LEN)
-        .ok_or(DecryptError::UnwrapFailed)?;
-    let mut unwrapped = Zeroizing::new(vec![0u8; output_len]);
-    match kek_len {
-        16 => KwAes128::new_from_slice(kek)
-            .map_err(|_| DecryptError::UnwrapFailed)?
-            .unwrap_key(aeskw_input, &mut unwrapped),
-        24 => KwAes192::new_from_slice(kek)
-            .map_err(|_| DecryptError::UnwrapFailed)?
-            .unwrap_key(aeskw_input, &mut unwrapped),
-        32 => KwAes256::new_from_slice(kek)
-            .map_err(|_| DecryptError::UnwrapFailed)?
-            .unwrap_key(aeskw_input, &mut unwrapped),
-        _ => unreachable!(),
-    }
-    .map_err(|_| DecryptError::UnwrapFailed)?;
-
-    // gpg-agent does NOT strip padding — it returns the raw unwrap output
-    // and lets the gpg client (g10/pubkey-enc.c) strip the OpenPGP-style
-    // pad bytes. We mirror that: emit the unwrapped bytes as-is.
-    Ok(std::mem::take(&mut *unwrapped))
+    // GnuPG/libgcrypt's agent protocol for ECDH returns the raw X25519
+    // shared point (the X coordinate, 32 bytes for Curve25519) to gpg; gpg's
+    // pk_ecdh_decrypt does the RFC 6637 KDF and AES key unwrap itself.
+    // Returning an already-unwrapped session key here makes gpg hash that key
+    // as if it were the shared point and fail with "Bad data" (gpg 2.4.4).
+    Ok(shared_x.to_vec())
 }
 
 #[allow(dead_code)] // available for client-side unit tests; gpg-agent itself
@@ -352,6 +249,7 @@ fn strip_pkcs5_padding(buf: &[u8]) -> Result<&[u8], DecryptError> {
 /// `kdf-params`). We accept any subset of those — but `e` and `s` must be
 /// present.
 #[derive(Debug)]
+#[allow(dead_code)]
 struct EcdhCiphertext {
     /// Wrapped session-key bytes (AES Key Wrap output).
     s: Vec<u8>,

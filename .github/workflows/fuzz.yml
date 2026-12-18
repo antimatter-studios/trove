@@ -47,9 +47,17 @@ env:
   FUZZ_TOOLCHAIN: nightly-2026-10-30
 
 jobs:
+  fuzz-gate:
+    name: Fuzz runner gate
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 fuzz }]
+
   fuzz:
     name: Fuzz (${{ matrix.target }})
-    runs-on: ubuntu-latest
+    needs: fuzz-gate
+    runs-on: ${{ needs.fuzz-gate.outputs.runner }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -126,11 +134,20 @@ jobs:
           path: crates/troved/fuzz/artifacts/${{ matrix.target }}
           if-no-files-found: ignore
 
-  report:
-    name: Report
+  report-gate:
+    name: Report runner gate
     needs: fuzz
     if: failure() && github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 report }]
+
+  report:
+    name: Report
+    needs: [fuzz, report-gate]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ${{ needs.report-gate.outputs.runner }}
     permissions:
       issues: write
     steps:

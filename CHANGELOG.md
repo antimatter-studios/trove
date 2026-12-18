@@ -4,6 +4,150 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.4 — 2026-12-18
+
+**TOTP codes no longer spin on a just-crossed window.** When a TOTP reply
+arrives just after a window boundary (or reports a truncated remaining
+validity), the expiry moves forward by one period instead of re-fetching in a
+tight loop that left the code stuck on `Loading…`. The Home 2FA preview now
+shows the real remaining time; otherwise unchanged from v0.32.3.
+
+## v0.32.3 — 2026-12-18
+
+**The iPhone header has even spacing and pressed icons stay inside it.** The
+phone header's minimum height counted the notch's safe-area inset, so the row
+had no space below it and a pressed header icon ran into the border. The
+header now has 10px above and below its row and 14px at the sides, the icons
+are 38px squares, and a tapped icon no longer stays highlighted on touch
+screens. (#530)
+
+## v0.32.2 — 2026-12-17
+
+**The iPhone Home page shows live two-factor codes and its layout is fixed.**
+The Two-Factor Authentication button on Home becomes a section that previews
+the first three one-time codes, in the order the 2FA screen lists them, as
+live rows with countdown, copy and tap-to-open, and a View all button for the
+full list. With no codes, the section says why: no database yet, every
+database locked, or no entry with 2FA. The New database and Open database
+buttons lay out icon and label on one centred row at touch height, instead of
+stacking the icon above the label. The build version moves under "Trove" in
+the phone header, where it no longer squeezes the 2FA content, and the header
+icon matches the height of the brand text. (#528)
+
+## v0.32.1 — 2026-12-17
+
+**Home stays on Home after removing the last database; otherwise unchanged
+from v0.32.0.** Removing the final database from Home no longer opens the
+Open database modal automatically, keeping the Home empty state until you choose
+to open or create a database.
+
+## v0.32.0 — 2026-12-17
+
+**iOS UI polish.** The iPhone Home page is simplified to the Two-Factor
+Authentication card, the registered databases list with Unlock/Open actions, and
+one New database and Open database button; the redundant Home heading, mobile
+Home bar, quick-actions section and Settings card are gone, with Settings still
+available in the persistent header. The mobile header uses a larger Trove icon
+and wordmark and shows the build version at the top right. Mobile page bars
+carry each page's own title and hide duplicate content headings, and mobile
+panes, cards, modals, popovers, toasts and Database Sync layouts guard against
+horizontal overflow with `viewport-fit=cover` and `overflow-x: hidden`.
+
+**All-Linux CI and release pipeline.** Every workflow job now runs on Linux
+through the runner gate; there are no GitHub macOS or Windows runners. CI adds
+Linux cross-target checks for both Apple targets and `x86_64-pc-windows-gnu`.
+The release workflow cross-builds the macOS CLI binaries and universal desktop
+`Trove.app` on Linux, signs/notarizes them when secrets are present, and
+uploads `Trove_<version>_universal.app.zip` instead of a `.dmg`; the native
+Windows release zip and Tauri installer are no longer produced on Windows.
+TestFlight, App Store Connect config and crates.io publishing are unchanged.
+
+## v0.31.1 — 2026-12-17
+
+**AppIcon parity for XcodeGen builds and automated App Store Connect config.**
+App behaviour is unchanged from v0.31.0. The iOS XcodeGen spec now sets
+`ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon`, so regenerating the Xcode
+project keeps the Trove app icon; the Linux `accord` build already passed
+`--app-icon AppIcon`. The release pipeline adds an `app-store-config` job after
+TestFlight upload: it verifies the pinned `asc` 0.3.0, waits for the new build
+to become VALID, and applies the committed `app-store-connect.yaml` to attach
+the latest processed build and enforce the internal beta group and tester state,
+without submitting for review or deleting data.
+
+## v0.31.0 — 2026-12-17
+
+**Home page, 2FA codes list and mobile header.** Launch now lands on Home
+instead of auto-opening and unlocking the last database; biometric unlock is
+still offered explicitly when opening or unlocking a database. Home lists the
+registered databases with their lock state and Open/Unlock actions, offers
+Open/New database and Settings quick actions, and links to a Two-Factor
+Authentication card; a fresh start no longer forces the Open-database modal.
+The Two-Factor Authentication view groups TOTP entries by database with live
+codes and countdowns, shows title, account and issuer, copies codes with the
+12-second clear, and opens the entry on click; locked databases prompt to
+unlock. The desktop keeps its three-pane layout with Home and 2FA navigation in
+the sidebar. On mobile, a persistent header shows the Trove icon and title with
+Home, Two-Factor Authentication, Databases, Open database and Settings actions
+across the app, and light/dark controls move into Settings.
+
+## v0.30.0 — 2026-12-17
+
+**Phone layout and opening databases from Files.** On phone widths (and
+coarse-pointer screens up to 1024px wide in landscape), the unlocked app now
+shows one pane at a time with a compact navigation bar and a back control;
+desktop keeps its three-pane layout. Trove declares the `kdbx` document type
+and handles Files and share-sheet opens, including cold launches: opened
+databases are copied into Trove's inbox, registered and selected as locked.
+Typing a password while the recents list is still loading is no longer wiped
+when the first registered database replaces the placeholder. README's changelog
+now keeps the ten most recent release summaries.
+
+## v0.29.0 — 2026-12-17
+
+**Two-factor import UI and build numbers in the app.** Entries without a
+one-time password now have an Add 2FA action in the desktop app: paste an
+`otpauth://` URI or choose a QR image, preview the parsed issuer, account,
+digits, period and algorithm, and save it so the live code appears. Release
+builds show their build number beside the version in the title bar, e.g.
+`0.29.0 (3)` on TestFlight, and CI asks GitHub to auto-merge ready
+same-repository PRs once CI, Desktop CI and iOS CI pass. Biometric unlock
+now works on the iPhone with Face ID or Touch ID, and Trove remembers the last
+open database to prompt for unlock on launch. The iPhone app icon now matches
+the desktop app artwork, and the `.buildbox.toml` header documents that the
+build image runs on Linux x86-64, Linux arm64 and Mac hosts.
+
+## v0.28.1 — 2026-12-16
+
+**Fixes for the iPhone app and the crates.io release.** The iPhone app now uses
+the Trove key icon instead of the default Tauri placeholder icon, and opening a
+database picked in the Files app works: the iOS dialog returns a `file://` URL,
+which is converted to a local path (also for creating databases, attaching files
+and importing TOTP QR images); creating a database there also removes the empty
+placeholder the iOS Save dialog leaves behind. The `trove-core` crate now builds
+for crates.io again: rebuilding an entry's history uses `keepass` 0.17's public
+API instead of the fork-only `EntryMut::edit_history`. CI's Deny jobs install
+`cargo-deny` directly instead of pulling a Docker Hub image.
+
+## v0.28.0 — 2026-12-16
+
+**Two-factor authentication, linked databases and an iPhone app.** Entries with
+a one-time password show a live TOTP code in the desktop app, with a countdown
+and a copy button, and codes can be imported from a QR image or an
+`otpauth://` link, Steam included; the `otp` secret never reaches the UI.
+"Vault" is now "database" throughout, including `TROVE_DATABASE_PASSWORD`, with
+a deprecated `Vault` alias kept in `trove-core`. A database's metadata is shown
+and edited from the CLI and the desktop app, including a link UUID that marks
+copies of the same database; the desktop app groups linked databases and adds a
+Database Sync view that compares their entry revisions and copies a chosen entry
+into the other. Editing an entry keeps each field's Protected flag, the desktop
+leaves passkey attributes untouched, and `materialize` paths expand `$HOME`. The
+desktop database list shows each database's full path, marks a read-only one,
+and gains save and remove actions; the Library sidebar section is removed.
+
+Trove now builds, signs and passes CI for its iPhone app on Linux (iOS 26 as the
+minimum), and a `vX.Y.Z` tag releases that build to TestFlight once per version.
+Dependencies are updated throughout, including `keepass` 0.17.0 through a fork.
+
 ## v0.27.1 — 2026-11-01
 
 **Maintenance release; trove's behaviour is unchanged from v0.27.0.** Scheduled

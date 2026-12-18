@@ -1,5 +1,6 @@
 import React from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { Icon, TYPE_ICON } from './icons.jsx';
 import * as api from './api.js';
 import { baseGroup, displayEntryPath, resolveEntryPath } from './tree.js';
@@ -12,6 +13,19 @@ import { baseGroup, displayEntryPath, resolveEntryPath } from './tree.js';
 // Floor on how long each step stays visible. Below roughly this, a change
 // isn't perceived as a change — the list just blinks.
 const MIN_STEP_MS = 220;
+
+// LocalAuthentication chooses Face ID or Touch ID for us on iOS, so the UI
+// names both rather than guessing from a device model.
+function biometricName() {
+  try {
+    const ua = navigator.userAgent || "";
+    const ios = /iPad|iPhone|iPod/.test(ua) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    return ios ? "Face ID or Touch ID" : "Touch ID";
+  } catch (e) {
+    return "Touch ID";
+  }
+}
 
 const UNLOCK_STEPS = [
   { step: "open", label: "Decrypting the database" },
@@ -44,7 +58,8 @@ function UnlockProgress({ progress }) {
   );
 }
 
-function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember }) {
+function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, autoUnlock, onAutoUnlock, hideTitle }) {
+  const bioName = biometricName();
   const [pw, setPw] = React.useState("");
   // { available, enrolled } — asked per database, and again whenever this screen
   // is shown, because both halves change without the app being told.
@@ -58,6 +73,7 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember }
   // step id → { state, detail }, filled in by `unlock-progress` events.
   const [progress, setProgress] = React.useState({});
   const ref = React.useRef(null);
+  const autoTried = React.useRef(false);
 
   // Only listen while an unlock is actually running: the backend emits to the
   // whole window, and a stale listener would repaint a card nobody is looking
@@ -112,8 +128,16 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember }
     return () => { dead = true; };
   }, [database.id]);
   React.useEffect(() => { ref.current && ref.current.focus(); }, [database.id]);
-  // Reset transient state when the target database changes.
-  React.useEffect(() => { setPw(""); setErr(false); setBusy(false); }, [database.id]);
+  // Reset transient state when the target database changes. The initial
+  // placeholder -> registered database update is not a database switch: a
+  // password typed while the recents load must not be wiped by this effect.
+  const lastDatabaseId = React.useRef(null);
+  React.useEffect(() => {
+    const previous = lastDatabaseId.current;
+    lastDatabaseId.current = database.id;
+    if (previous === null || previous === database.id) return;
+    setPw(""); setErr(false); setBusy(false);
+  }, [database.id]);
 
   const submit = async (e) => {
     e && e.preventDefault();
@@ -138,7 +162,7 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember }
         try {
           await onRemember(password);
         } catch (e3) {
-          console.warn("could not remember this password for Touch ID", e3);
+          console.warn(`could not remember this password for ${bioName}`, e3);
         }
       }
       await drained();
@@ -152,9 +176,10 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember }
     }
   };
 
-  // Touch ID: the fingerprint releases a password kept in the login keychain,
-  // and from there this is an ordinary unlock. A cancelled prompt is not an
-  // error — it returns null and leaves the password field exactly as it was.
+  // Biometric unlock: Touch ID on macOS, Face ID or Touch ID on iOS releases
+  // the stored password, and from there this is an ordinary unlock. A cancelled
+  // prompt is not an error — it returns null and leaves the password field
+  // exactly as it was.
   const touchId = async () => {
     if (busy) return;
     setBusy(true); setErr(false); setProgress({});
@@ -170,6 +195,18 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember }
       ref.current && ref.current.focus();
     }
   };
+
+  // Startup auto-open: only once per launch (App clears autoUnlock after this
+  // attempt), and only when this database actually has a stored password and
+  // biometry is available. A cancel lands on the normal password screen.
+  React.useEffect(() => {
+    if (!autoUnlock || autoTried.current) return;
+    if (!bio.available || !bio.enrolled) return;
+    autoTried.current = true;
+    if (onAutoUnlock) onAutoUnlock();
+    touchId();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoUnlock, bio.available, bio.enrolled]);
 
   // Split the path so the chip truncates the *directory* (ellipsis) while
   // always keeping the filename visible — right-truncating the whole path
@@ -187,7 +224,7 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember }
       <div className="unlock-desk embed">
         <div className="unlock-card">
           <div className="ul-lock working"><Icon name="unlock" size={28} /></div>
-          <div className="ul-h">Unlocking {database.name}</div>
+          {!hideTitle && <div className="ul-h">Unlocking {database.name}</div>}
           <div className="ul-sub">Decrypting and handing your keys to the machine.</div>
           <UnlockProgress progress={progress} />
         </div>
@@ -199,7 +236,7 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember }
     <div className="unlock-desk embed">
       <form className="unlock-card" onSubmit={submit}>
         <div className="ul-lock"><Icon name="lock" size={28} /></div>
-        <div className="ul-h">Unlock {database.name}</div>
+        {!hideTitle && <div className="ul-h">Unlock {database.name}</div>}
         <div className="ul-sub">Enter your master password to decrypt the database.</div>
 
         <div className="database-chip">
@@ -236,13 +273,13 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember }
               type="checkbox" checked={remember}
               onChange={(e) => setRemember(e.target.checked)}
             />
-            <span><Icon name="fingerprint" size={14} /> Remember with Touch ID</span>
+            <span><Icon name="fingerprint" size={14} /> Remember with {bioName}</span>
           </label>
         )}
 
         {bio.available && bio.enrolled && (
           <button type="button" className="ul-touchid" onClick={touchId}>
-            <Icon name="fingerprint" size={17} /> Unlock with Touch ID
+            <Icon name="fingerprint" size={17} /> Unlock with {bioName}
           </button>
         )}
 
@@ -524,6 +561,160 @@ function EntryForm({ entry, detail, group, onClose, onSave, onCreateFolder, onDe
           <button className="btn-primary" onClick={save} disabled={busy}>{editing ? "Save changes" : itemType === "folder" ? "Create folder" : "Add entry"}</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ============ ADD 2FA ============ */
+// Import an entry's TOTP seed either from a QR screenshot or from a pasted
+// otpauth:// URI. Both go through the backend parser so the preview shown here
+// is the same data that will be stored, including defaults the URI left out.
+function TotpImportModal({ entry, onClose, onSave }) {
+  const [uri, setUri] = React.useState("");
+  const [preview, setPreview] = React.useState(null);
+  const [source, setSource] = React.useState("");
+  const [error, setError] = React.useState("");
+  const [checking, setChecking] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+  const inputRef = React.useRef(null);
+  React.useEffect(() => { inputRef.current && inputRef.current.focus(); }, []);
+
+  const checkUri = async (event) => {
+    event && event.preventDefault();
+    if (checking || saving) return;
+    const text = uri.trim();
+    if (!text) {
+      setPreview(null);
+      setError("Paste an otpauth://totp/ URI or choose a QR image.");
+      return;
+    }
+    setChecking(true);
+    setError("");
+    setPreview(null);
+    try {
+      const result = await api.parseTotpUri(text);
+      setPreview(result);
+      setSource("");
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const browseQr = async () => {
+    if (checking || saving) return;
+    let picked;
+    try {
+      picked = await openDialog({
+        multiple: false,
+        directory: false,
+        filters: [{ name: "QR image", extensions: ["png", "jpg", "jpeg"] }],
+      });
+    } catch (e) {
+      setError(String(e));
+      return;
+    }
+    if (!picked) return;
+    const path = Array.isArray(picked) ? picked[0] : picked;
+    setChecking(true);
+    setError("");
+    setPreview(null);
+    try {
+      const result = await api.decodeTotpQr(path);
+      setPreview(result);
+      setUri(result.uri || "");
+      setSource(String(path).split("/").pop() || String(path));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const confirm = async () => {
+    if (!preview || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(preview.uri || uri.trim());
+    } catch (e) {
+      setSaving(false);
+      setError(String(e));
+    }
+  };
+
+  const busy = checking || saving;
+  const title = entry && entry.title ? entry.title : entry && entry.path ? entry.path : "entry";
+
+  return (
+    <div className="scrim center" onMouseDown={onClose}>
+      <form
+        role="dialog" aria-modal="true" aria-label="Add 2FA"
+        className="modal" style={{ width: "min(520px, 94%)" }}
+        onMouseDown={(e) => e.stopPropagation()}
+        onSubmit={checkUri}
+      >
+        <div className="modal-head">
+          <div className="mh-badge"><Icon name="shield" size={18} /></div>
+          <div>
+            <h2>Add 2FA</h2>
+            <p>Paste an otpauth:// URI or scan a QR image for {title}</p>
+          </div>
+          <button type="button" className="icon-btn" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close">
+            <Icon name="x" size={18} />
+          </button>
+        </div>
+        <div className="modal-body">
+          <div className="fld">
+            <label htmlFor="totp-uri">Authenticator URI</label>
+            <div className="pw-row">
+              <input
+                id="totp-uri" ref={inputRef} className="inp mono"
+                value={uri} spellCheck="false" autoComplete="off"
+                placeholder="otpauth://totp/Issuer:account?secret=…"
+                onChange={(e) => { setUri(e.target.value); setPreview(null); setSource(""); setError(""); }}
+              />
+              <button type="submit" className="btn-ghost" disabled={busy || !uri.trim()}>
+                {checking ? "Checking…" : "Preview"}
+              </button>
+            </div>
+          </div>
+          <div className="fld">
+            <label>Or scan a QR image</label>
+            <div className="totp-qr-row">
+              <button type="button" className="btn-ghost" onClick={browseQr} disabled={busy}>
+                <Icon name="file" size={15} /> Browse QR image…
+              </button>
+              <span className="totp-hint">PNG or JPEG screenshot of the QR code</span>
+            </div>
+            {source && <div className="totp-source">Decoded from <span>{source}</span></div>}
+          </div>
+
+          {error && <div role="alert" className="att-err">{error}</div>}
+
+          {preview && (
+            <div className="totp-preview" role="status" aria-label="2FA preview">
+              <div className="totp-preview-row">
+                <span>Issuer</span><strong>{preview.issuer || "—"}</strong>
+              </div>
+              <div className="totp-preview-row">
+                <span>Account</span><strong>{preview.accountLabel}</strong>
+              </div>
+              <div className="totp-preview-row">
+                <span>Code</span><strong>{preview.digits} digits · {preview.period}s · {preview.algorithm}</strong>
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="modal-foot">
+          <div className="grow" />
+          <button type="button" className="btn-ghost" onClick={onClose} disabled={saving}>Cancel</button>
+          <button type="button" className="btn-primary" onClick={confirm} disabled={!preview || busy}>
+            {saving ? "Saving…" : "Add 2FA"}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }
@@ -821,7 +1012,7 @@ function SetRow({ title, desc, sub, off, children }) {
   );
 }
 
-function SettingsModal({ settings, onChange, onClose }) {
+function SettingsModal({ settings, onChange, onClose, theme = "dark", onTheme }) {
   const set = (patch) => onChange({ ...settings, ...patch });
   const agent = settings.systemAgent;
   return (
@@ -861,6 +1052,18 @@ function SettingsModal({ settings, onChange, onClose }) {
                        onChange={(e) => set({ systemAgentLifetime: Math.max(0, Number(e.target.value) || 0) })} />
                 <span className="unit">sec</span>
               </span>
+            </SetRow>
+          </div>
+
+          <div className="set-group">
+            <div className="set-group-head"><div className="sgt">Appearance</div></div>
+            <SetRow
+              title="Theme"
+              desc="Choose the light or dark appearance. On phones this lives here rather than in the header.">
+              <div className="seg" style={{ marginTop: 0 }} role="group" aria-label="Theme">
+                <button type="button" className={theme === "dark" ? "on" : ""} aria-pressed={theme === "dark"} onClick={() => onTheme && onTheme("dark")}><Icon name="moon" size={15} />Dark</button>
+                <button type="button" className={theme === "light" ? "on" : ""} aria-pressed={theme === "light"} onClick={() => onTheme && onTheme("light")}><Icon name="sun" size={15} />Light</button>
+              </div>
             </SetRow>
           </div>
 
@@ -1170,4 +1373,4 @@ function OpenDatabaseModal({ recents, activeId, onPick, onBrowse, onClose }) {
   );
 }
 
-export { Unlock, CommandPalette, EntryForm, EditFolderModal, FolderDefaults, ConfirmDelete, HelpModal, ClipboardToast, PlainToast, genPassword, ThemeMenu, THEMES, DatabaseSwitcher, DatabaseMetadataModal, OpenDatabaseModal, SettingsModal, NewDatabaseModal, UnlockProgress, Switch };
+export { Unlock, CommandPalette, EntryForm, TotpImportModal, EditFolderModal, FolderDefaults, ConfirmDelete, HelpModal, ClipboardToast, PlainToast, genPassword, ThemeMenu, THEMES, DatabaseSwitcher, DatabaseMetadataModal, OpenDatabaseModal, SettingsModal, NewDatabaseModal, UnlockProgress, Switch };

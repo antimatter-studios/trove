@@ -26,6 +26,7 @@ vi.mock('@tauri-apps/api/window', () => ({
 }));
 
 vi.mock('../src/api.js', () => ({
+  takeOpenedUrls: vi.fn(() => Promise.resolve([])),
   entryCapabilities: vi.fn(() => Promise.resolve([])),
   groupCapabilities: vi.fn(() => Promise.resolve([])),
   listDatabases: vi.fn(),
@@ -70,6 +71,12 @@ const OPEN_DATABASE = { id: 'v1', name: 'Personal', file: 'personal.kdbx', path:
 async function mountUnlocked() {
   const utils = render(<App />);
   const c = utils.container;
+  const card = await waitFor(() => {
+    const el = c.querySelector('.home-db-card');
+    if (!el) throw new Error('no home database card yet');
+    return el;
+  });
+  fireEvent.click(card.querySelector('.home-db-action'));
   await waitFor(() => expect(c.querySelectorAll('.list .erow').length).toBe(1));
   expect(c.querySelector('.list .erow .etitle-txt').textContent).toBe('postgres');
   return c;
@@ -84,7 +91,7 @@ async function browse(c, parent, leaf) {
 }
 
 beforeEach(() => {
-  api.buildInfo.mockResolvedValue({ version: '0.8.0', mode: 'dev', commit: 'abc12345' });
+  api.buildInfo.mockResolvedValue({ version: '0.8.0', buildNumber: '', mode: 'dev', commit: 'abc12345' });
   api.getSettings.mockResolvedValue({ systemAgent: false, systemAgentLifetime: 900, systemAgentConfirm: false, materialize: false });
   api.setSettings.mockResolvedValue(undefined);
   // Nothing has touched the file unless a test says so.

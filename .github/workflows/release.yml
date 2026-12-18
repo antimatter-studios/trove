@@ -2,10 +2,18 @@
 #
 # Fires when a `vX.Y.Z` tag is pushed (or via manual dispatch against an
 # existing tag). It builds the `trove` + `troved` CLI binaries AND the Tauri
-# desktop bundles (macOS universal / Linux / Windows) on native runners and
-# attaches them all — CLI tarballs, desktop .dmg/.deb/.AppImage/.exe, plus a
-# single SHA256SUMS — to one GitHub Release `trove vX.Y.Z`. It also publishes
-# trove-core to crates.io. CLI and desktop share one version + one release.
+# desktop bundles (macOS universal .app / Linux .deb/.AppImage) on Linux
+# runners and attaches them all — CLI tarballs, desktop .app.zip/.deb/.AppImage,
+# plus a single SHA256SUMS — to one GitHub Release `trove vX.Y.Z`. It also
+# publishes trove-core to crates.io. CLI and desktop share one version + one
+# release.
+#
+# Every job runs on Linux through the runner gate (<job>-gate on
+# antimatter-vps-gate, then the Linux label it answers): no GitHub macOS or
+# Windows runners. macOS CLI targets and the universal desktop app are
+# cross-built on Linux with buildbox-apple (Rust Apple targets, Zig,
+# cargo-zigbuild, the Darwin SDK, rcodesign, apple-bundle, apple-sign,
+# apple-notarize).
 #
 # Homebrew is NOT published from here. The antimatter-studios/homebrew-tap repo
 # PULLS a tagged version (rendering its own formula from this Release's
@@ -14,22 +22,23 @@
 # tap needs nothing new.
 #
 # macOS artifacts are signed with the hardened runtime and notarized when the
-# APPLE_* secrets are set, and built unsigned when they are not. A `dry_run`
+# APPLE_* / ASC_* secrets are set, and built unsigned when they are not. A `dry_run`
 # dispatch builds, signs and notarizes the dispatched branch without publishing
 # anything, so the signing path can be tested without cutting a release:
 #   gh workflow run release.yml --ref <branch> -f tag=v0.0.0 -f dry_run=true
 #
-# Targets — all built on NATIVE runners, so there's no cross-compilation:
-#   * darwin-arm64    (macos-15)        aarch64-apple-darwin
-#   * darwin-x86_64   (macos-15-intel)  x86_64-apple-darwin
-#   * linux-x86_64    (ubuntu-latest)   x86_64-unknown-linux-gnu
-#   * linux-arm64     (ubuntu-24.04-arm) aarch64-unknown-linux-gnu
+# Targets — all cross-built on Linux via the runner gate:
+#   * darwin-arm64    aarch64-apple-darwin         (buildbox-apple + SDK)
+#   * darwin-x86_64   x86_64-apple-darwin          (buildbox-apple + SDK)
+#   * linux-x86_64    x86_64-unknown-linux-gnu     (native host target)
+#   * linux-arm64     aarch64-unknown-linux-gnu     (Rust + Zig cross)
 #
 # Windows: trove's IPC is Unix-domain-socket based (control, ssh-agent and
 # gpg-agent sockets). Windows users run trove under WSL2 — a real Linux
-# kernel — so the linux-* artifacts cover them. There is no native Windows
-# target here (Homebrew doesn't run on Windows anyway). See docs and the
-# README "Windows (WSL)" note.
+# kernel — so the linux-* artifacts cover them. The native Windows .zip is no
+# longer built: MSVC/named-pipe runtime tests need a Windows kernel and the
+# Tauri Windows installer needs NSIS/Windows tooling not in the Linux buildbox
+# images. CI compile-checks x86_64-pc-windows-gnu on Linux instead.
 
 name: Release
 
@@ -62,10 +71,19 @@ env:
 jobs:
   # Gate the release on a green test run. Re-uses the same suite CI runs, so a
   # tag pushed past a broken main never ships.
+  test-gate:
+    name: Test runner gate
+    if: ${{ !inputs.crate_only }}
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 test }]
+
   test:
     name: Test before release
-    runs-on: ubuntu-latest
+    needs: test-gate
     if: ${{ !inputs.crate_only }}
+    runs-on: ${{ needs.test-gate.outputs.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,11 +110,37 @@ jobs:
         with:
           shared-key: release-test
 
+      - name: Remove stale ARC crates-mirror config
+        # The ARC runner writes a crates-mirror source replacement into its
+        # runner workspace (/__w/.cargo/config.toml). Its sparse index can lag
+        # behind a newly locked crate version (tracing-core 0.1.37), breaking a
+        # fresh `cargo --locked`; remove configs above the checkout so cargo
+        # reads crates.io directly.
+        shell: bash
+        run: |
+          d=$(dirname "$GITHUB_WORKSPACE")
+          while [ "$d" != "/" ]; do
+            rm -f "$d/.cargo/config.toml"
+            d=$(dirname "$d")
+          done
       - name: cargo test
         env:
           TROVE_REQUIRE_KEEPASSXC: "1"
         run: cargo test --workspace --locked
 
+      - name: Remove stale ARC crates-mirror config
+        # The ARC runner writes a crates-mirror source replacement into its
+        # runner workspace (/__w/.cargo/config.toml). Its sparse index can lag
+        # behind a newly locked crate version (tracing-core 0.1.37), breaking a
+        # fresh `cargo --locked`; remove configs above the checkout so cargo
+        # reads crates.io directly.
+        shell: bash
+        run: |
+          d=$(dirname "$GITHUB_WORKSPACE")
+          while [ "$d" != "/" ]; do
+            rm -f "$d/.cargo/config.toml"
+            d=$(dirname "$d")
+          done
       - name: Conformance matrix (keepass-spec-tests)
         # Separate workspace (own Cargo.lock), so `--workspace` above skips it.
         # It drives the trove CLI as a subprocess — build it and point TROVE_BIN.
@@ -105,73 +149,106 @@ jobs:
           TROVE_BIN="$PWD/target/debug/trove" \
             cargo test --manifest-path crates/keepass-spec-tests/Cargo.toml --locked
 
-  build:
-    name: Build ${{ matrix.label }}
+  build-gate:
+    name: Build runner gate
     needs: test
     if: ${{ !inputs.crate_only }}
-    runs-on: ${{ matrix.os }}
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 build }]
+
+  build:
+    name: Build ${{ matrix.label }}
+    needs: [test, build-gate]
+    if: ${{ !inputs.crate_only }}
+    runs-on: ${{ needs.build-gate.outputs.runner }}
+    timeout-minutes: 60
+    container:
+      # buildbox-apple: Rust with both Apple targets, Zig + cargo-zigbuild,
+      # rcodesign, apple-bundle/sign/notarize, Node and python3. The macOS
+      # SDK is fetched at run time from the private apple-sdk package.
+      image: git.antimatter-studios.com/antimatter-studios/buildbox-apple:9f6ba6abbe3c28ac
+      credentials:
+        username: buildbox
+        password: ${{ secrets.APPLE_SDK_TOKEN }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - label: darwin-arm64
-            os: macos-15
             target: aarch64-apple-darwin
+            zigbuild: "true"
           - label: darwin-x86_64
-            os: macos-15-intel
             target: x86_64-apple-darwin
+            zigbuild: "true"
           - label: linux-x86_64
-            os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
+            zigbuild: "false"
           - label: linux-arm64
-            os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-          # Windows builds the native target (trove.exe / troved.exe over named
-          # pipes). Not consumed by Homebrew (Unix-only); shipped as a .zip on
-          # the GitHub Release for direct download. WSL users take a linux-*
-          # build instead.
-          - label: windows-x86_64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
+            zigbuild: "true"
+    env:
+      # GitHub Actions sets HOME to /github/home in job containers; the image's
+      # tools and caches live under /root.
+      HOME: /root
+      APPLE_SDK_TOKEN: ${{ secrets.APPLE_SDK_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SOURCE_REF }}
 
-      - name: Install Rust toolchain (stable)
-        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        with:
-          targets: ${{ matrix.target }}
+      - name: Install Rust toolchain targets (arm64 Linux)
+        if: matrix.label == 'linux-arm64'
+        run: rustup target add ${{ matrix.target }}
 
-      - name: Cargo cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: release-${{ matrix.target }}
+      - name: Fetch macOS SDK (darwin)
+        if: startsWith(matrix.label, 'darwin')
+        shell: bash
+        run: |
+          set -eu
+          sdk=$(apple-sdk apple-sdk-macos 27.2 MacOSX27.2.sdk.tar.xz \
+            61967601fbb875aa5f0ca9a91dd4169f9fe47a8947ecbc2c2fe2b1016d86fcad)
+          echo "SDKROOT=$sdk" >> "$GITHUB_ENV"
 
+      - name: Remove stale ARC crates-mirror config
+        # The ARC runner writes a crates-mirror source replacement into its
+        # runner workspace (/__w/.cargo/config.toml). Its sparse index can lag
+        # behind a newly locked crate version (tracing-core 0.1.37), breaking a
+        # fresh `cargo --locked`; remove configs above the checkout so cargo
+        # reads crates.io directly.
+        shell: bash
+        run: |
+          d=$(dirname "$GITHUB_WORKSPACE")
+          while [ "$d" != "/" ]; do
+            rm -f "$d/.cargo/config.toml"
+            d=$(dirname "$d")
+          done
       - name: Build release binaries
         # TROVE_RELEASE makes build.rs stamp the plain version (e.g. 0.6.0) into
         # both binaries instead of a per-binary `-dev-<timestamp>`, so `trove`
         # and `troved` match and the CLI↔daemon drift check never fires on a
         # released build.
+        shell: bash
         env:
           TROVE_RELEASE: "1"
-        run: cargo build --release --locked --target ${{ matrix.target }} -p trove-cli -p troved
+        run: |
+          set -eu
+          if [ "${{ matrix.zigbuild }}" = "true" ]; then
+            cargo zigbuild --release --locked --target ${{ matrix.target }} -p trove-cli -p troved
+          else
+            cargo build --release --locked --target ${{ matrix.target }} -p trove-cli -p troved
+          fi
 
-      # Sign the macOS binaries before they go into the tarball. This is not
-      # only about Gatekeeper: troved holds decrypted vault material, and an
-      # unsigned binary can be attached to by any process running as the same
-      # user (task_for_pid succeeds). The hardened runtime, with no
-      # get-task-allow entitlement, refuses that — the same protection Apple's
-      # own ssh-agent gets from SIP. The binaries are signed with no
-      # entitlements at all: troved only serves Unix sockets and runs
-      # /usr/bin/id and launchctl, none of which the hardened runtime restricts,
-      # and the YubiKey (USB HID) path is Linux-only and not built here.
-      # Skipped when the cert secret is absent, so forks and secretless runs
-      # still produce (unsigned) artifacts.
-      - name: Import signing certificate (macOS)
+      # Sign the macOS binaries before they go into the tarball. troved holds
+      # decrypted vault material; the hardened runtime, with no get-task-allow
+      # entitlement, prevents same-uid debugger attachment. Done on Linux with
+      # rcodesign (scripts/sign-macos.sh). Skipped when the cert secret is
+      # absent, so forks and secretless runs still produce unsigned artifacts.
+      - name: Prepare signing certificate (darwin)
         id: cli-signing
-        if: runner.os == 'macOS'
+        if: startsWith(matrix.label, 'darwin')
         shell: bash
         env:
           CERT: ${{ secrets.APPLE_CERTIFICATE }}
@@ -191,23 +268,19 @@ jobs:
             echo "No APPLE_CERTIFICATE — unsigned CLI binaries."
             exit 0
           fi
-          KEYCHAIN="$RUNNER_TEMP/trove-signing.keychain-db"
-          KEYCHAIN_PASSWORD="$(uuidgen)"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 900 "$KEYCHAIN"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          echo "$CERT" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" \
-            -P "$CERT_PASSWORD" -T /usr/bin/codesign
-          rm -f "$RUNNER_TEMP/cert.p12"
-          security set-key-partition-list -S apple-tool:,apple: \
-            -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
-          security list-keychain -d user -s "$KEYCHAIN" login.keychain-db
+          work="$RUNNER_TEMP/trove-signing"
+          mkdir -p "$work"; chmod 700 "$work"; umask 077
+          printf '%s' "$CERT" | base64 --decode > "$work/cert.p12"
+          printf '%s' "$CERT_PASSWORD" > "$work/password"
+          {
+            echo "APPLE_P12_FILE=$work/cert.p12"
+            echo "APPLE_P12_PASSWORD_FILE=$work/password"
+          } >> "$GITHUB_ENV"
           echo "have_cert=true" >> "$GITHUB_OUTPUT"
-          echo "APPLE_CERTIFICATE present — signing CLI binaries."
+          echo "APPLE_CERTIFICATE present — signing CLI binaries with rcodesign."
 
-      - name: Sign binaries (macOS)
-        if: runner.os == 'macOS' && steps.cli-signing.outputs.have_cert == 'true'
+      - name: Sign binaries (darwin)
+        if: startsWith(matrix.label, 'darwin') && steps.cli-signing.outputs.have_cert == 'true'
         shell: bash
         env:
           IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -218,26 +291,32 @@ jobs:
       # Bare binaries can't carry a stapled ticket; Gatekeeper looks it up
       # online on first run. Skipped (signed but unnotarized) when the notary
       # credentials are missing, so a partial secret set doesn't fail the build.
-      - name: Notarize binaries (macOS)
-        if: runner.os == 'macOS' && steps.cli-signing.outputs.have_cert == 'true'
+      - name: Notarize binaries (darwin)
+        if: startsWith(matrix.label, 'darwin') && steps.cli-signing.outputs.have_cert == 'true'
         shell: bash
         env:
           HAVE_NOTARY: ${{ steps.cli-signing.outputs.have_notary }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_ASC_KEY_FILE: ${{ runner.temp }}/trove-asc/AuthKey.p8
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           if [ "$HAVE_NOTARY" != "true" ]; then
             echo "::warning::APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID not all set — CLI binaries are signed but not notarized."
             exit 0
           fi
+          work="$RUNNER_TEMP/trove-asc"
+          mkdir -p "$work"; chmod 700 "$work"; umask 077
+          printf '%s\n' "$ASC_KEY_P8" > "$work/AuthKey.p8"
           BIN="target/${{ matrix.target }}/release"
           scripts/notarize-macos.sh "$BIN/trove" "$BIN/troved"
 
       # Checksums are computed centrally on Ubuntu (the release job) where
       # `shasum` is reliable, so packaging here is archive-only.
       - name: Package tarball (Unix)
-        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -eux
@@ -249,54 +328,29 @@ jobs:
           cp "${BIN}/trove" "${BIN}/troved" staging/
           tar czf "${NAME}.tar.gz" -C staging trove troved
 
-      - name: Package zip (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $raw = "${{ github.event.inputs.tag || github.ref_name }}"
-          $version = $raw -replace '^v', ''
-          $name = "trove-$version-${{ matrix.label }}"
-          $bin = "target/${{ matrix.target }}/release"
-          New-Item -ItemType Directory -Force -Path staging | Out-Null
-          Copy-Item "$bin/trove.exe","$bin/troved.exe" staging/
-          Compress-Archive -Path staging/* -DestinationPath "$name.zip" -Force
-
       - name: Upload build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.label }}
-          path: |
-            trove-*.tar.gz
-            trove-*.zip
+          path: trove-*.tar.gz
           retention-days: 1
 
-  # Build the Tauri desktop bundles (macOS universal / Linux / Windows) and
-  # attach them to the SAME release as the CLI. Signing runs only when an
-  # APPLE_CERTIFICATE secret is present; otherwise the macOS build is unsigned.
-  # The temp-keychain password is generated here at runtime, never stored, and
-  # nothing account-specific (identity/team) is hardcoded — it all comes from
-  # secrets, so a fork with no secrets simply builds unsigned.
-  build-desktop:
-    name: Build desktop ${{ matrix.label }}
+  build-desktop-gate:
+    name: Desktop build runner gate
     needs: test
     if: ${{ !inputs.crate_only }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: macos-universal
-            os: macos-latest
-            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-            args: --target universal-apple-darwin
-          - label: linux-x86_64
-            os: ubuntu-22.04
-            rust-targets: ""
-            args: ""
-          - label: windows-x86_64
-            os: windows-latest
-            rust-targets: ""
-            args: ""
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 build-desktop }]
+
+  # Build the Linux Tauri desktop bundles (.deb/.AppImage) on Linux through
+  # the runner gate.
+  build-desktop:
+    name: Build desktop linux-x86_64
+    needs: [test, build-desktop-gate]
+    if: ${{ !inputs.crate_only }}
+    runs-on: ${{ needs.build-desktop-gate.outputs.runner }}
     defaults:
       run:
         working-directory: trove-app
@@ -313,16 +367,13 @@ jobs:
           cache-dependency-path: trove-app/package-lock.json
 
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        with:
-          targets: ${{ matrix.rust-targets }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: trove-app/src-tauri
-          key: release-desktop-${{ matrix.label }}
+          key: release-desktop-linux-x86_64
 
       - name: Install Linux dependencies
-        if: matrix.os == 'ubuntu-22.04'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -347,7 +398,7 @@ jobs:
         env:
           REF_NAME: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          python3 - <<'EOF'
+          python3 - <<'PY'
           import json, os, pathlib, re
           ver = os.environ["REF_NAME"].lstrip("v")
           tc = pathlib.Path("src-tauri/tauri.conf.json")
@@ -360,82 +411,26 @@ jobs:
           txt = re.sub(r'(?m)^version = "[^"]*"', f'version = "{ver}"', cg.read_text(), count=1)
           cg.write_text(txt)
           print(f"desktop version set to {ver}")
-          EOF
+          PY
 
-      - name: Detect macOS signing + generate ephemeral keychain password
-        id: signing
-        env:
-          CERT: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: Remove stale ARC crates-mirror config
+        # The ARC runner writes a crates-mirror source replacement into its
+        # runner workspace (/__w/.cargo/config.toml). Its sparse index can lag
+        # behind a newly locked crate version (tracing-core 0.1.37), breaking a
+        # fresh `cargo --locked`; remove configs above the checkout so cargo
+        # reads crates.io directly.
         shell: bash
         run: |
-          if [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
-            echo "have_notary=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "have_notary=false" >> "$GITHUB_OUTPUT"
-          fi
-          if [ -n "$CERT" ]; then
-            echo "have_cert=true" >> "$GITHUB_OUTPUT"
-            # Throwaway password for the temp keychain tauri-action creates on
-            # the runner — generated here, never stored as a secret.
-            echo "KEYCHAIN_PASSWORD=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
-            echo "APPLE_CERTIFICATE present — signed macOS build."
-          else
-            echo "have_cert=false" >> "$GITHUB_OUTPUT"
-            echo "No APPLE_CERTIFICATE — unsigned build (opens via right-click -> Open)."
-          fi
-
-      - name: Build desktop bundles — signed macOS (cert present)
-        if: matrix.label == 'macos-universal' && steps.signing.outputs.have_cert == 'true'
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
-        env:
-          # Signing identity + team come from secrets, not the source, so a fork
-          # never references this account. KEYCHAIN_PASSWORD is inherited from
-          # $GITHUB_ENV (generated above).
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        with:
-          projectPath: trove-app
-          args: ${{ matrix.args }}
-
-      # tauri-action notarizes and staples Trove.app before it builds the DMG,
-      # but it only signs the DMG itself, so the download is still rejected as
-      # "Unnotarized Developer ID". Notarize and staple the DMG here.
-      - name: Notarize DMG (macOS)
-        if: matrix.label == 'macos-universal' && steps.signing.outputs.have_cert == 'true'
-        shell: bash
-        env:
-          HAVE_NOTARY: ${{ steps.signing.outputs.have_notary }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          set -eu
-          if [ "$HAVE_NOTARY" != "true" ]; then
-            echo "::warning::APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID not all set — DMG is signed but not notarized."
-            exit 0
-          fi
-          shopt -s nullglob
-          dmgs=(src-tauri/target/*/release/bundle/dmg/*.dmg)
-          if [ ${#dmgs[@]} -eq 0 ]; then
-            echo "::error::no DMG found to notarize"
-            exit 1
-          fi
-          ../scripts/notarize-macos.sh "${dmgs[@]}"
-          xcrun stapler validate src-tauri/target/*/release/bundle/macos/*.app
-
-      - name: Build desktop bundles — unsigned (Linux/Windows, or macOS w/o cert)
-        if: matrix.label != 'macos-universal' || steps.signing.outputs.have_cert != 'true'
+          d=$(dirname "$GITHUB_WORKSPACE")
+          while [ "$d" != "/" ]; do
+            rm -f "$d/.cargo/config.toml"
+            d=$(dirname "$d")
+          done
+      - name: Build desktop bundles
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         with:
           projectPath: trove-app
-          args: ${{ matrix.args }}
+          args: ""
 
       - name: Collect distributable bundles
         shell: bash
@@ -443,23 +438,345 @@ jobs:
           set -eu
           mkdir -p bundles
           find src-tauri/target -type f -path '*/bundle/*' \
-            \( -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' -o -name '*.exe' -o -name '*.app.tar.gz' \) \
+            \( -name '*.deb' -o -name '*.AppImage' \) \
             -exec cp {} bundles/ \;
           ls -la bundles/
 
       - name: Upload desktop artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: desktop-${{ matrix.label }}
+          name: desktop-linux-x86_64
           path: trove-app/bundles/*
           if-no-files-found: error
           retention-days: 1
 
+  build-desktop-macos-gate:
+    name: Desktop macOS build runner gate
+    needs: test
+    if: ${{ !inputs.crate_only }}
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 build-desktop-macos }]
+
+  # Build the macOS universal desktop app on Linux in buildbox-apple (Rust
+  # Apple targets + Zig/cargo-zigbuild + Darwin SDK), assemble it with
+  # apple-bundle, sign with apple-sign (rcodesign), notarize with
+  # apple-notarize. This produces a signed/unsigned .app.zip; making a .dmg
+  # needs hdiutil/Apple's DMG tooling, which is not in the Linux image, so the
+  # .dmg asset is replaced by the .app.zip and reported as a blocker.
+  build-desktop-macos:
+    name: Build desktop macos-universal
+    needs: [test, build-desktop-macos-gate]
+    if: ${{ !inputs.crate_only }}
+    runs-on: ${{ needs.build-desktop-macos-gate.outputs.runner }}
+    timeout-minutes: 90
+    container:
+      # Keep in sync with .buildbox.toml's images.apple.
+      image: git.antimatter-studios.com/antimatter-studios/buildbox-apple:9f6ba6abbe3c28ac
+      credentials:
+        username: buildbox
+        password: ${{ secrets.APPLE_SDK_TOKEN }}
+    env:
+      HOME: /root
+      APPLE_SDK_TOKEN: ${{ secrets.APPLE_SDK_TOKEN }}
+      CARGO_BUILD_JOBS: "4"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_REF }}
+
+      - name: Set desktop version from tag
+        if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.tag != ''
+        shell: bash
+        env:
+          REF_NAME: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re
+          ver = os.environ["REF_NAME"].lstrip("v")
+          base = pathlib.Path("trove-app")
+          tc = base / "src-tauri/tauri.conf.json"
+          c = json.loads(tc.read_text()); c["version"] = ver
+          tc.write_text(json.dumps(c, indent=2) + "\n")
+          pj = base / "package.json"
+          p = json.loads(pj.read_text()); p["version"] = ver
+          pj.write_text(json.dumps(p, indent=2) + "\n")
+          cg = base / "src-tauri/Cargo.toml"
+          txt = re.sub(r'(?m)^version = "[^"]*"', f'version = "{ver}"', cg.read_text(), count=1)
+          cg.write_text(txt)
+          print(f"desktop version set to {ver}")
+          PY
+
+      - name: Remove stale ARC crates-mirror config
+        # The ARC runner writes a crates-mirror source replacement into its
+        # runner workspace (/__w/.cargo/config.toml). Its sparse index can lag
+        # behind a newly locked crate version (tracing-core 0.1.37), breaking a
+        # fresh `cargo --locked`; remove configs above the checkout so cargo
+        # reads crates.io directly.
+        shell: bash
+        run: |
+          d=$(dirname "$GITHUB_WORKSPACE")
+          while [ "$d" != "/" ]; do
+            rm -f "$d/.cargo/config.toml"
+            d=$(dirname "$d")
+          done
+      - name: Build universal macOS bundle (.buildbox.toml's mac target)
+        shell: bash
+        run: buildbox run mac --in-container
+
+      - name: Sign desktop app (Developer ID or ad hoc)
+        shell: bash
+        env:
+          CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          CERT_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          set -eu
+          app="trove-app/src-tauri/target/release/bundle/macos/Trove.app"
+          [ -d "$app" ] || { echo "::error::no app bundle at $app"; exit 1; }
+          if [ -n "${CERT:-}" ]; then
+            work="$RUNNER_TEMP/desktop-signing"
+            mkdir -p "$work"; chmod 700 "$work"; umask 077
+            printf '%s' "$CERT" | base64 --decode > "$work/cert.p12"
+            printf '%s' "$CERT_PASSWORD" > "$work/password"
+            APPLE_P12_FILE="$work/cert.p12" APPLE_P12_PASSWORD_FILE="$work/password" \
+              apple-sign "$app" --entitlements trove-app/src-tauri/macos/entitlements.plist
+            rm -rf "$work"
+          else
+            echo "::warning::No APPLE_CERTIFICATE — ad hoc signing the macOS desktop app."
+            apple-sign "$app" --entitlements trove-app/src-tauri/macos/entitlements.plist
+          fi
+
+      - name: Notarize and staple desktop app
+        shell: bash
+        env:
+          CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -eu
+          if [ -z "${CERT:-}" ] || [ -z "${ASC_KEY_ID:-}" ] || [ -z "${ASC_ISSUER_ID:-}" ] || [ -z "${ASC_KEY_P8:-}" ]; then
+            echo "::warning::APPLE_CERTIFICATE/ASC_KEY_* not all set — desktop app is not notarized."
+            exit 0
+          fi
+          work="$RUNNER_TEMP/desktop-asc"
+          mkdir -p "$work"; chmod 700 "$work"; umask 077
+          printf '%s\n' "$ASC_KEY_P8" > "$work/AuthKey.p8"
+          APPLE_ASC_KEY_ID="$ASC_KEY_ID" APPLE_ASC_ISSUER_ID="$ASC_ISSUER_ID" \
+            APPLE_ASC_KEY_FILE="$work/AuthKey.p8" \
+            apple-notarize "trove-app/src-tauri/target/release/bundle/macos/Trove.app"
+          rm -rf "$work"
+
+      - name: Zip universal .app
+        shell: bash
+        run: |
+          set -eu
+          RAW="${{ github.event.inputs.tag || github.ref_name }}"
+          VERSION="${RAW#v}"
+          mkdir -p trove-app/bundles
+          cd trove-app/src-tauri/target/release/bundle/macos
+          zip -qry "../../../../../bundles/Trove_${VERSION}_universal.app.zip" "Trove.app"
+          ls -la ../../../../../bundles
+
+      - name: Upload desktop artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-macos-universal
+          path: trove-app/bundles/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # The iPhone app, built on Linux in the buildbox image (no Mac, no Xcode),
+  # signed and uploaded to TestFlight. Only a pushed vX.Y.Z tag uploads: the tag
+  # is the version, and testflight.py refuses a tag that is not above every
+  # earlier one, a version App Store Connect already has, and any upload outside
+  # this job, so no version reaches TestFlight twice. The build number is App
+  # Store Connect's highest plus one. A dry-run dispatch builds and signs only.
+  # Secrets: APPLE_SDK_TOKEN (image and SDK), APPLE_DIST_P12 (base64 of a
+  # 3DES/SHA1 p12) and APPLE_DIST_P12_PASSWORD, ASC_KEY_ID, ASC_ISSUER_ID and
+  # ASC_KEY_P8 (the App Store Connect API key, PEM text).
+  ios-testflight-gate:
+    name: iOS TestFlight runner gate
+    needs: test
+    if: ${{ !inputs.crate_only && (github.event_name == 'push' || inputs.dry_run) }}
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 ios-testflight }]
+
+  ios-testflight:
+    name: iOS to TestFlight
+    needs: [test, ios-testflight-gate]
+    if: ${{ !inputs.crate_only && (github.event_name == 'push' || inputs.dry_run) }}
+    runs-on: ${{ needs.ios-testflight-gate.outputs.runner }}
+    timeout-minutes: 45
+    outputs:
+      build: ${{ steps.meta.outputs.build }}
+    container:
+      # Keep in sync with .buildbox.toml's images.swift.
+      image: git.antimatter-studios.com/antimatter-studios/buildbox-apple-swift:61306ff0705753cf
+      credentials:
+        username: buildbox
+        password: ${{ secrets.APPLE_SDK_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # GitHub Actions sets HOME to /github/home in job containers; the image's
+      # tools live under /root.
+      HOME: /root
+      APP: trove-app/build/ios/device/Trove.app
+    steps:
+      - name: Python packages for the App Store Connect API
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            python3-jwt python3-cryptography >/dev/null
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          fetch-depth: 0 # every tag: a release must be above all of them
+
+      - name: Git may read the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Signing and App Store Connect values, into files and never into the log
+        env:
+          APPLE_DIST_P12: ${{ secrets.APPLE_DIST_P12 }}
+          APPLE_DIST_P12_PASSWORD: ${{ secrets.APPLE_DIST_P12_PASSWORD }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -eu
+          for name in APPLE_DIST_P12 APPLE_DIST_P12_PASSWORD ASC_KEY_P8 ASC_KEY_ID ASC_ISSUER_ID; do
+            [ -n "${!name:-}" ] || { echo "::error::The repository secret $name is not set"; exit 1; }
+          done
+          work="$RUNNER_TEMP/signing"
+          mkdir -p "$work"; chmod 700 "$work"; umask 077
+          printf '%s' "$APPLE_DIST_P12" | base64 --decode > "$work/dist.p12"
+          printf '%s' "$APPLE_DIST_P12_PASSWORD" > "$work/p12-password"
+          printf '%s\n' "$ASC_KEY_P8" > "$work/AuthKey.p8"
+          {
+            echo "APPLE_DIST_P12_FILE=$work/dist.p12"
+            echo "APPLE_DIST_P12_PASSWORD_FILE=$work/p12-password"
+            echo "ASC_KEY_FILE=$work/AuthKey.p8"
+            echo "ASC_KEY_ID=$ASC_KEY_ID"
+            echo "ASC_ISSUER_ID=$ASC_ISSUER_ID"
+          } >> "$GITHUB_ENV"
+
+      - name: Version from the tag, build number from App Store Connect
+        id: meta
+        env:
+          RAW: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          [[ "$RAW" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] \
+            || { echo "::error::The tag $RAW is malformed: it must be v<int>.<int>.<int>"; exit 1; }
+          build=$(python3 trove-app/scripts/ios/testflight.py --next-build-number)
+          echo "APP_VERSION=${RAW#v}" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "Trove ${RAW#v} ($build)"
+
+      - name: Build Trove.app for iPhone
+        env:
+          APPLE_SDK_TOKEN: ${{ secrets.APPLE_SDK_TOKEN }}
+        run: buildbox run ios --in-container
+
+      - name: Sign and upload to TestFlight
+        # testflight.py runs the release checks again and refuses anything but
+        # this job for a pushed tag; a dry run signs and uploads nothing.
+        run: python3 trove-app/scripts/ios/testflight.py "$APP" ${{ inputs.dry_run && '--build-only' || '' }}
+
+  # Applies the committed app-store-connect.yaml after TestFlight accepted the
+  # new build: waits for that build to become VALID, attaches it to iOS 1.0 and
+  # enforces the beta group/tester state. Installs the pinned, checksum- and
+  # attestation-verified asc release from app-store-connect; secrets stay in a
+  # private temp file and are never printed. Only a real tag push runs this
+  # (not a dry run), never submitting anything for review or deleting data.
+  app-store-config-gate:
+    name: Apply App Store Connect config runner gate
+    needs: ios-testflight
+    if: ${{ !inputs.crate_only && github.event_name == 'push' && !inputs.dry_run }}
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 app-store-config }]
+
+  app-store-config:
+    name: Apply App Store Connect config
+    needs: [ios-testflight, app-store-config-gate]
+    if: ${{ !inputs.crate_only && github.event_name == 'push' && !inputs.dry_run }}
+    runs-on: ${{ needs.app-store-config-gate.outputs.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      ASC_VERSION: "0.4.0"
+      ASC_SHA256: "ca44f6befceaaac8762467f41b1b17b0c52e3bce00422e7e46013568d4e71a7e"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_REF }}
+
+      - name: Download and verify asc
+        run: |
+          set -euo pipefail
+          asset="asc_${ASC_VERSION}_linux_amd64.tar.gz"
+          work="$RUNNER_TEMP/asc-download"
+          mkdir -p "$work"; chmod 700 "$work"
+          gh release download "v${ASC_VERSION}" --repo antimatter-studios/app-store-connect \
+            --pattern "$asset" --dir "$work"
+          printf '%s  %s\n' "$ASC_SHA256" "$work/$asset" | sha256sum -c -
+          gh attestation verify "$work/$asset" --repo antimatter-studios/app-store-connect \
+            --signer-workflow antimatter-studios/app-store-connect/.github/workflows/release.yml
+          tar -xzf "$work/$asset" -C "$work"
+          bin="$work/asc_${ASC_VERSION}_linux_amd64/asc"
+          chmod 755 "$bin"
+          echo "ASC_BIN=$bin" >> "$GITHUB_ENV"
+
+      - name: Apply committed App Store Connect configuration
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BUILD_NUMBER: ${{ needs.ios-testflight.outputs.build }}
+        run: |
+          set -euo pipefail
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 BUILD_NUMBER; do
+            [ -n "${!name:-}" ] || { echo "::error::The value $name is missing"; exit 1; }
+          done
+          work="$RUNNER_TEMP/asc-credentials"
+          mkdir -p "$work"; chmod 700 "$work"; umask 077
+          printf '%s\n' "$ASC_KEY_P8" > "$work/AuthKey.p8"
+          chmod 600 "$work/AuthKey.p8"
+          export ASC_KEY_FILE="$work/AuthKey.p8"
+          trap 'rm -rf "$work"' EXIT
+          "$ASC_BIN" apply --config app-store-connect.yaml \
+            --wait-build "$BUILD_NUMBER" --wait-timeout 45m
+
+  release-gate:
+    name: Publish GitHub Release runner gate
+    needs: [build, build-desktop, build-desktop-macos]
+    if: ${{ !inputs.crate_only && !inputs.dry_run }}
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 release }]
+
   release:
     name: Publish GitHub Release
-    needs: [build, build-desktop]
+    needs: [build, build-desktop, build-desktop-macos, release-gate]
     if: ${{ !inputs.crate_only && !inputs.dry_run }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.release-gate.outputs.runner }}
     # id-token + attestations: the build-provenance attestation below. The
     # Homebrew tap refuses to point brew at an asset without one, so a release
     # that is not attested never reaches `brew install`.
@@ -536,15 +853,24 @@ jobs:
   # published; the binaries ship as the GitHub Release above. Idempotent: skips
   # if the version is already on crates.io. Attacker-influenced values reach the
   # shell via env (never interpolated into run: bodies); actions are SHA-pinned.
+  publish-crate-gate:
+    name: Publish crates.io runner gate
+    needs: release
+    if: ${{ always() && !cancelled() && !inputs.dry_run && (inputs.crate_only || needs.release.result == 'success') }}
+    runs-on: antimatter-vps-gate
+    timeout-minutes: 1
+    outputs: { runner: "${{ steps.pick.outputs.runner }}" }
+    steps: [{ id: pick, run: runner-gate pick linux-x64 publish-crate }]
+
   publish-crate:
     name: Publish trove-core to crates.io
-    needs: release
+    needs: [release, publish-crate-gate]
     # Runs after the GitHub Release on a tag push / full dispatch, OR standalone
     # on a `crate_only` dispatch (targeted re-publish without rebuilding or
     # overwriting the Release). Guarded so a failed/absent build never reaches
     # the publish step.
     if: ${{ always() && !cancelled() && !inputs.dry_run && (inputs.crate_only || needs.release.result == 'success') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.publish-crate-gate.outputs.runner }}
     # The crates.io Trusted Publishing config requires this environment name —
     # the OIDC JWT must carry it, so the job must declare it.
     environment: release
@@ -616,6 +942,19 @@ jobs:
         id: auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1
 
+      - name: Remove stale ARC crates-mirror config
+        # The ARC runner writes a crates-mirror source replacement into its
+        # runner workspace (/__w/.cargo/config.toml). Its sparse index can lag
+        # behind a newly locked crate version (tracing-core 0.1.37), breaking a
+        # fresh `cargo --locked`; remove configs above the checkout so cargo
+        # reads crates.io directly.
+        shell: bash
+        run: |
+          d=$(dirname "$GITHUB_WORKSPACE")
+          while [ "$d" != "/" ]; do
+            rm -f "$d/.cargo/config.toml"
+            d=$(dirname "$d")
+          done
       - name: Publish
         if: steps.check.outputs.skip != 'true'
         env:

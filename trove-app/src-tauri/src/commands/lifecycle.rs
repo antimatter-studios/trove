@@ -42,6 +42,15 @@ fn remove_registered_database(
     Ok(removed)
 }
 
+/// Drain the `.kdbx` URLs the OS handed to the app. The frontend registers
+/// each one through the ordinary `register_database` path, which normalizes
+/// `file://` URLs to paths.
+#[tauri::command]
+pub fn take_opened_urls(state: State<'_, DatabaseState>) -> Vec<String> {
+    let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+    std::mem::take(&mut guard.opened_urls)
+}
+
 #[tauri::command]
 pub async fn save_database(app: AppHandle, id: String) -> Result<(), String> {
     on_database_write(app, id, |database| ensure_database_writable(database)).await

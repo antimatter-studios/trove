@@ -172,6 +172,10 @@ impl Default for Settings {
 #[derive(Default)]
 pub struct AppState {
     pub databases: BTreeMap<String, RegisteredDatabase>,
+    /// `.kdbx` file URLs delivered by the OS (Files app / share sheet) and
+    /// not yet drained by the UI. The window can still be loading when the
+    /// open URL arrives on a cold launch, so the queue outlives that race.
+    pub opened_urls: Vec<String>,
 }
 
 /// Tauri-managed handle to [`AppState`].
@@ -386,11 +390,23 @@ fn database_id_for(canonical: &Path) -> String {
     format!("{hash:016x}")
 }
 
+/// A path picked in a file dialog: on desktop it is a plain filesystem path, but
+/// iOS's dialog plugin resolves the picker's `URL` as a `file://` URL string.
+/// Accept both, turning a local file URL back into its path.
+pub(super) fn local_path(path: &str) -> PathBuf {
+    match url::Url::parse(path) {
+        Ok(url) if url.scheme() == "file" => {
+            url.to_file_path().unwrap_or_else(|_| PathBuf::from(path))
+        }
+        _ => PathBuf::from(path),
+    }
+}
+
 /// Canonicalize a path for id/storage. Falls back to an absolute (but
 /// un-resolved) path when the file can't be canonicalized yet.
 fn canonicalize(path: &str) -> PathBuf {
-    let p = Path::new(path);
-    std::fs::canonicalize(p).unwrap_or_else(|_| absolute(p))
+    let p = local_path(path);
+    std::fs::canonicalize(&p).unwrap_or_else(|_| absolute(&p))
 }
 
 /// Make `p` absolute without requiring it to exist (join the cwd if relative).
@@ -570,15 +586,20 @@ fn save_settings(app: &AppHandle, settings: &Settings) -> Result<(), String> {
 
 /// What build this is, for the title bar.
 ///
-/// Two parts: the version, which every build has, and an optional mode. A
-/// production build has an empty mode, so its version stands alone and nothing
-/// has to be stripped back off for display; anything else carries the mode and
-/// the commit, because "which build am I looking at" is otherwise guesswork
-/// when a dev window and an installed one look identical.
+/// The version, which every build has, plus an optional mode and build number.
+/// A production build has an empty mode, so its version stands alone; anything
+/// else carries the mode and the commit, because "which build am I looking at"
+/// is otherwise guesswork when a dev window and an installed one look identical.
+/// A release build with a build number (iOS/TestFlight) also carries it, so it
+/// displays as `0.28.1 (2)` like the uploaded build.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildInfo {
     pub version: String,
+    /// Empty unless the build environment sets `BUILD_NUMBER` (the iOS release
+    /// build script sets it, matching CFBundleVersion). Desktop/dev builds
+    /// leave it empty and omit the parenthetical.
+    pub build_number: String,
     /// Empty in production; otherwise "dev", "rc", "nightly"… Set at compile
     /// time from `TROVE_BUILD_MODE`.
     pub mode: String,
@@ -591,6 +612,7 @@ pub struct BuildInfo {
 pub fn build_info() -> BuildInfo {
     BuildInfo {
         version: env!("CARGO_PKG_VERSION").to_string(),
+        build_number: env!("TROVE_BUILD_NUMBER").to_string(),
         mode: env!("TROVE_BUILD_MODE").to_string(),
         commit: env!("TROVE_DESKTOP_GIT").to_string(),
     }
@@ -1566,7 +1588,14 @@ pub fn create_database(
 ) -> Result<DatabaseDto, String> {
     // The file doesn't exist yet, so resolve to an absolute (un-canonicalized)
     // path for Database::create; canonicalize after it exists.
-    let target = absolute(Path::new(&path));
+    let target = absolute(&local_path(&path));
+    // iOS's save dialog moves a zero-byte placeholder to the chosen path before
+    // returning it; remove that placeholder so Database::create can write there.
+    // A non-empty file is left alone and Database::create refuses it.
+    if std::fs::metadata(&target).is_ok_and(|m| m.len() == 0) {
+        std::fs::remove_file(&target)
+            .map_err(|e| format!("removing the empty placeholder {}: {e}", target.display()))?;
+    }
     let database = Database::create(&target, &password).map_err(|e| e.to_string())?;
     let cpath = std::fs::canonicalize(&target).unwrap_or(target);
     let id = database_id_for(&cpath);
@@ -2359,7 +2388,7 @@ pub async fn attach_file(
     name: Option<String>,
 ) -> Result<Vec<AttachmentDto>, String> {
     let eid = EntryId::from_str(&entry_id).map_err(|e| format!("bad entry id: {e}"))?;
-    let src = PathBuf::from(&path);
+    let src = local_path(&path);
     let name = match name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()) {
         Some(n) => n,
         None => src
@@ -3185,6 +3214,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn build_info_serializes_the_build_number_field() {
+        let info = serde_json::to_value(build_info()).unwrap();
+        assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(info["buildNumber"], env!("TROVE_BUILD_NUMBER"));
+        assert_eq!(info["mode"], env!("TROVE_BUILD_MODE"));
+        assert_eq!(info["commit"], env!("TROVE_DESKTOP_GIT"));
+    }
+
+    #[test]
     fn old_recent_entries_without_cached_database_uuid_still_load() {
         let recent: RecentEntry =
             serde_json::from_str(r#"{"path":"/tmp/database.kdbx","name":"database"}"#).unwrap();
@@ -3946,6 +3984,20 @@ mod tests {
         assert_eq!(
             describe(&junk, false),
             (String::new(), "Binary file".to_string(), false)
+        );
+    }
+
+    #[test]
+    fn file_urls_from_the_ios_dialog_become_paths() {
+        assert_eq!(
+            local_path(
+                "file:///private/var/mobile/Containers/Data/Application/A/inbox/My%20Vault.kdbx"
+            ),
+            PathBuf::from("/private/var/mobile/Containers/Data/Application/A/inbox/My Vault.kdbx")
+        );
+        assert_eq!(
+            local_path("/Users/chris/Vaults/work.kdbx"),
+            PathBuf::from("/Users/chris/Vaults/work.kdbx")
         );
     }
 }

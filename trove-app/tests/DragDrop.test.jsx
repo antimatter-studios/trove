@@ -28,6 +28,7 @@ vi.mock('@tauri-apps/api/window', () => ({
 }));
 
 vi.mock('../src/api.js', () => ({
+  takeOpenedUrls: vi.fn(() => Promise.resolve([])),
   entryCapabilities: vi.fn(() => Promise.resolve([])),
   groupCapabilities: vi.fn(() => Promise.resolve([])),
   listDatabases: vi.fn(),
@@ -80,7 +81,7 @@ const move = (x, y, init = {}) => act(() => { window.dispatchEvent(new MouseEven
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.buildInfo.mockResolvedValue({ version: '0.8.0' });
+  api.buildInfo.mockResolvedValue({ version: '0.8.0', buildNumber: '', mode: '', commit: '' });
   api.getSettings.mockResolvedValue({});
   api.databaseChangedOnDisk.mockResolvedValue(false);
   api.biometricStatus.mockResolvedValue({ available: false, enrolled: false });
@@ -94,6 +95,12 @@ beforeEach(() => {
 
 async function openApp() {
   const view = render(<App />);
+  const card = await waitFor(() => {
+    const el = view.container.querySelector('.home-db-card');
+    if (!el) throw new Error('no home database card yet');
+    return el;
+  });
+  fireEvent.click(card.querySelector('.home-db-action'));
   // A database opens in the folder of its first entry (there is no All
   // entries view since the Library section went), so mail in Alpha is listed.
   await waitFor(() => expect(view.container.querySelectorAll('.erow').length).toBe(1));
