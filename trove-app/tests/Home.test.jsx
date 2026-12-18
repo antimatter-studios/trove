@@ -222,6 +222,12 @@ describe('Home version and mobile polish', () => {
     expect(css).toMatch(/\.mobile-brand-name \{[^}]*font-size: 24px/);
     // New / Open database: icon and label on one centred row, at touch height.
     expect(css).toMatch(/\.home-bottom-actions > button \{[^}]*height: 44px;[^}]*display: inline-flex; align-items: center; justify-content: center; gap: 8px/);
+    // Header: even padding above and below the row, so a pressed icon never
+    // touches the border, and hover only on devices that really hover.
+    expect(css).toMatch(/\.mobile-header \{[^}]*padding: calc\(10px \+ env\(safe-area-inset-top, 0px\)\) 14px 10px/);
+    expect(css).toMatch(/\.mobile-header-btn \{[^}]*width: 38px; height: 38px/);
+    expect(css).not.toMatch(/^\.mobile-header-btn:hover/m);
+    expect(css).toMatch(/@media \(hover: hover\) \{\s*\.mobile-header-btn:hover/);
     expect(css).toMatch(/\.body\.mobile \.popover,[^}]*max-width: calc\(100vw - 20px\)/);
     expect(css).toMatch(/\.body\.mobile \.list-head \.lh-title,[^}]*display: none/);
     expect(css).toMatch(/\.body\.mobile \.sync-body \{[^}]*flex-direction: column/);
