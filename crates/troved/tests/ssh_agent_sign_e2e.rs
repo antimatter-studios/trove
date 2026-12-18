@@ -229,8 +229,8 @@ async fn sign_and_verify(keygen_args: &[&str], rsa_flags: u32) {
                 ssh_key::public::KeyData::Rsa(p) => p,
                 _ => panic!("not rsa"),
             };
-            let n_bytes = rsa_pub.n().as_positive_bytes().unwrap();
-            let e_bytes = rsa_pub.e().as_positive_bytes().unwrap();
+            let n_bytes = rsa_pub.n().as_bytes();
+            let e_bytes = rsa_pub.e().as_bytes();
             let pk = rsa::PublicKey::new(
                 rsa::BoxedUint::from_be_slice_vartime(n_bytes),
                 rsa::BoxedUint::from_be_slice_vartime(e_bytes),
