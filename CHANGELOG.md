@@ -4,6 +4,15 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.3 — 2026-12-18
+
+**The iPhone header has even spacing and pressed icons stay inside it.** The
+phone header's minimum height counted the notch's safe-area inset, so the row
+had no space below it and a pressed header icon ran into the border. The
+header now has 10px above and below its row and 14px at the sides, the icons
+are 38px squares, and a tapped icon no longer stays highlighted on touch
+screens. (#530)
+
 ## v0.32.2 — 2026-12-17
 
 **The iPhone Home page shows live two-factor codes and its layout is fixed.**
