@@ -148,9 +148,68 @@ describe('Home landing view', () => {
     const { container } = render(<App />);
     await waitFor(() => expect(container.querySelector('.home-open')).toBeTruthy());
     fireEvent.click(container.querySelector('.home-open'));
-    fireEvent.click(await screen.findByRole('button', { name: /Browse/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Choose file/ }));
     await waitFor(() => expect(openDialog).toHaveBeenCalledTimes(1));
     expect(openDialog).toHaveBeenCalledWith(expect.objectContaining({ fileAccessMode: 'scoped', multiple: false }));
+  });
+
+  it('opens Open database as a page in the main window, not a popup', async () => {
+    api.listDatabases.mockResolvedValue([LOCKED, UNLOCKED]);
+    const { container } = render(<App />);
+    await waitFor(() => expect(container.querySelector('.home-open')).toBeTruthy());
+    fireEvent.click(container.querySelector('.home-open'));
+
+    const pane = await waitFor(() => {
+      const found = container.querySelector('.body > .pane.open-db');
+      expect(found).toBeTruthy();
+      return found;
+    });
+    expect(container.querySelector('.scrim')).toBeFalsy();
+    expect(container.querySelector('.pane.home')).toBeFalsy();
+    expect(pane.querySelector('h2')).toHaveTextContent('Open database');
+    // The two ways in come first, then every database opened before.
+    expect([...pane.querySelectorAll('.open-db-actions button')].map((b) => b.textContent.trim()))
+      .toEqual(['Choose file…', 'New database']);
+    expect([...pane.querySelectorAll('.home-db-name')].map((n) => n.textContent)).toEqual(['Personal', 'Work']);
+  });
+
+  it('unlocks a database from the Open database page, and Esc goes back Home', async () => {
+    api.listDatabases.mockResolvedValue([LOCKED]);
+    const { container } = render(<App />);
+    await waitFor(() => expect(container.querySelector('.home-open')).toBeTruthy());
+
+    fireEvent.click(container.querySelector('.home-open'));
+    await waitFor(() => expect(container.querySelector('.pane.open-db')).toBeTruthy());
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(container.querySelector('.pane.home')).toBeTruthy());
+    expect(container.querySelector('.pane.open-db')).toBeFalsy();
+
+    fireEvent.keyDown(window, { key: 'o', metaKey: true });
+    await waitFor(() => expect(container.querySelector('.pane.open-db')).toBeTruthy());
+    fireEvent.click(container.querySelector('.pane.open-db .home-db-action'));
+    await waitFor(() => expect(container.querySelector('.pane.unlock-pane')).toBeTruthy());
+    expect(container.querySelector('.pane.open-db')).toBeFalsy();
+  });
+
+  it('shows Open database as a phone page with a way back Home', async () => {
+    setMobile(true);
+    api.listDatabases.mockResolvedValue([LOCKED]);
+    const { container } = render(<App />);
+    await waitFor(() => expect(container.querySelector('.home-open')).toBeTruthy());
+    fireEvent.click(container.querySelector('.home-open'));
+
+    await waitFor(() => expect(container.querySelector('.body.mobile')).toHaveAttribute('data-pane', 'open'));
+    expect(container.querySelector('.mobile-bar .mobile-title')).toHaveTextContent('Open database');
+    expect(screen.getByRole('button', { name: /Choose from Files/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to home' }));
+    await waitFor(() => expect(container.querySelector('.body.mobile')).toHaveAttribute('data-pane', 'home'));
+  });
+
+  it('lays the Open database page out like Home: actions under the title, no pinned footer', () => {
+    const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
+    expect(css).toMatch(/\.body > \.pane\.open-db \{/);
+    expect(css).toMatch(/\.body\.mobile\[data-pane="open"\] > \.pane\.open-db/);
+    expect(css).toMatch(/\.open-db-actions \{ display: flex;/);
   });
 });
 

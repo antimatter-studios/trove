@@ -1333,44 +1333,4 @@ function DatabaseSwitcher({ databases, activeId, onSwitch, onSave, onRemove, onO
   );
 }
 
-/* ============ OPEN DATABASE MODAL ============ */
-// Lists the persisted "recent" databases (from list_databases) so one click switches
-// to it; "Browse…" opens the native file dialog to register a new .kdbx.
-function OpenDatabaseModal({ recents, activeId, onPick, onBrowse, onClose }) {
-  const list = recents || [];
-  return (
-    <div className="scrim center" onMouseDown={onClose}>
-      <div className="modal" style={{ width: "min(440px, 94%)" }} onMouseDown={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <div className="mh-badge"><Icon name="file" size={18} /></div>
-          <div><h2>Open database</h2><p>Recent databases</p></div>
-          <button className="icon-btn" style={{ marginLeft: "auto" }} onClick={onClose}><Icon name="x" size={18} /></button>
-        </div>
-        <div className="modal-body" style={{ gap: 4 }}>
-          {list.length === 0 && (
-            <div style={{ padding: "18px 6px", textAlign: "center", color: "var(--text-faint)", fontSize: 13 }}>
-              No recent databases yet — browse to open one.
-            </div>
-          )}
-          {list.map((v) => (
-            <button key={v.id} className={"vrow" + (v.id === activeId ? " on" : "")} onClick={() => onPick(v)}>
-              <span className={"vdot " + (v.locked ? "locked" : "unlocked")} title={v.locked ? "Locked" : "Unlocked"} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="vrn">{v.name}</div>
-                <div className="vrf">{v.file}{v.locked ? " · locked" : ""}</div>
-              </div>
-              <Icon name="chevron" size={14} style={{ color: "var(--text-ghost)" }} />
-            </button>
-          ))}
-        </div>
-        <div className="modal-foot" style={{ borderTop: "1px solid var(--border)" }}>
-          <span style={{ fontSize: 11.5, color: "var(--text-ghost)", display: "flex", alignItems: "center", gap: 6 }}><Icon name="lock" size={12} />Opens locked — you'll enter its master password.</span>
-          <div className="grow" />
-          <button className="btn-primary" onClick={onBrowse}><Icon name="folder" size={15} />Browse…</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export { Unlock, CommandPalette, EntryForm, TotpImportModal, EditFolderModal, FolderDefaults, ConfirmDelete, HelpModal, ClipboardToast, PlainToast, genPassword, ThemeMenu, THEMES, DatabaseSwitcher, DatabaseMetadataModal, OpenDatabaseModal, SettingsModal, NewDatabaseModal, UnlockProgress, Switch };
+export { Unlock, CommandPalette, EntryForm, TotpImportModal, EditFolderModal, FolderDefaults, ConfirmDelete, HelpModal, ClipboardToast, PlainToast, genPassword, ThemeMenu, THEMES, DatabaseSwitcher, DatabaseMetadataModal, SettingsModal, NewDatabaseModal, UnlockProgress, Switch };
