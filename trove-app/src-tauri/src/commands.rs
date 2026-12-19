@@ -24,6 +24,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 
 use crate::biometric;
+use crate::ios_files;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter as _, Manager, State};
 use trove_core::settings::{self, Attributes, Capability, Document, Origin};
@@ -76,6 +77,9 @@ pub struct RegisteredDatabase {
     /// measurement beats any constant we could pick. The UI sizes its progress
     /// bar with it.
     pub write_ms: Option<u64>,
+    /// Opened in place on iOS and kept by a bookmark: listed even while iCloud
+    /// has not brought the file down yet, since it still exists, just not here.
+    pub in_place: bool,
 }
 
 impl RegisteredDatabase {
@@ -89,6 +93,7 @@ impl RegisteredDatabase {
             materialized: MaterializedStore::default(),
             keys_expire_at: None,
             write_ms: None,
+            in_place: false,
         }
     }
 }
@@ -188,6 +193,75 @@ struct RecentEntry {
     name: String,
     #[serde(default)]
     trove_uuid: Option<String>,
+    /// iOS: a security-scoped bookmark (base64) that finds the file again and
+    /// renews access to it after a relaunch or an update. The path above is
+    /// only where it was last time. Absent on desktop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bookmark: Option<String>,
+}
+
+/// Where a remembered database is now.
+#[derive(Debug, PartialEq)]
+struct Located {
+    path: PathBuf,
+    /// Base64 bookmark to store from now on, when it differs from the saved one.
+    new_bookmark: Option<String>,
+    /// Found through a bookmark: an in-place document.
+    in_place: bool,
+}
+
+/// Find a remembered database: through its bookmark when it has one, else at
+/// its saved path, moved into this install's container if it was saved inside
+/// an earlier one (the container's UUID changes when iOS updates the app).
+fn locate_recent(
+    recent: &RecentEntry,
+    home: Option<&Path>,
+    resolve: impl Fn(&[u8]) -> Result<ios_files::Resolved, String>,
+) -> Located {
+    if let Some(bytes) = recent
+        .bookmark
+        .as_deref()
+        .and_then(|b| BASE64.decode(b).ok())
+    {
+        match resolve(&bytes) {
+            Ok(resolved) => {
+                return Located {
+                    path: resolved.path,
+                    new_bookmark: resolved.refreshed.map(|b| BASE64.encode(b)),
+                    in_place: true,
+                }
+            }
+            Err(e) => eprintln!("trove: {} — trying its last path", e),
+        }
+    }
+    let saved = canonicalize(&recent.path);
+    let path = match home {
+        Some(home) if !saved.exists() => {
+            ios_files::rebase_container_path(&saved, home).unwrap_or(saved)
+        }
+        _ => saved,
+    };
+    Located {
+        path,
+        new_bookmark: None,
+        in_place: false,
+    }
+}
+
+/// iOS: start access to a database the user just picked or opened, and keep a
+/// bookmark for it. `None` on desktop, or when iOS gives no bookmark.
+fn take_bookmark(path: &Path) -> Option<String> {
+    if !ios_files::KEEPS_BOOKMARKS {
+        return None;
+    }
+    ios_files::begin_access(path);
+    match ios_files::bookmark(path) {
+        Ok(bytes) => Some(BASE64.encode(bytes)),
+        Err(e) => {
+            eprintln!("trove: {e}");
+            None
+        }
+    }
 }
 
 // --- DTOs (serialized names are what the frontend sees) --------------------
@@ -750,6 +824,7 @@ fn persist_recent(
     canonical: &Path,
     name: &str,
     trove_uuid: Option<Option<&str>>,
+    bookmark: Option<String>,
 ) -> Result<(), String> {
     let cpath = canonical.to_string_lossy().into_owned();
     let mut recents = load_recents(app);
@@ -758,11 +833,15 @@ fn persist_recent(
         if let Some(trove_uuid) = trove_uuid {
             existing.trove_uuid = trove_uuid.map(str::to_string);
         }
+        if bookmark.is_some() {
+            existing.bookmark = bookmark;
+        }
     } else {
         recents.push(RecentEntry {
             path: cpath,
             name: name.to_string(),
             trove_uuid: trove_uuid.flatten().map(str::to_string),
+            bookmark,
         });
     }
     save_recents(app, &recents)
@@ -785,6 +864,7 @@ fn cache_database_uuid(
         &database.path,
         &database.name,
         Some(trove_uuid.as_deref()),
+        None,
     )
 }
 
@@ -900,6 +980,9 @@ where
         // Measure the save alone. The mutation before it is memory work and
         // costs nothing worth reporting; the KDF is the whole of the wait.
         let started = Instant::now();
+        // iOS: have the file provider bring the newest copy down first, so the
+        // save merges what another device wrote rather than writing past it.
+        ios_files::prepare_read(database.path())?;
         database.save().map_err(|e| e.to_string())?;
         rv.write_ms = Some(started.elapsed().as_millis() as u64);
         Ok::<T, String>(out)
@@ -1498,11 +1581,26 @@ pub fn list_databases(
     state: State<'_, DatabaseState>,
 ) -> Result<Vec<DatabaseDto>, String> {
     let mut guard = state.lock().map_err(poisoned)?;
-    let recents = load_recents(&app);
-    for r in &recents {
-        let cpath = canonicalize(&r.path);
-        if !cpath.exists() {
+    let mut recents = load_recents(&app);
+    let home = ios_files::container_home();
+    let mut moved = false;
+    for r in recents.iter_mut() {
+        let located = locate_recent(r, home.as_deref(), ios_files::resolve);
+        let cpath = located.path;
+        if located.in_place && !cpath.exists() {
+            // Still in iCloud: ask for it now, so it is here by the time it is unlocked.
+            ios_files::start_download(&cpath);
+        } else if !cpath.exists() {
             continue;
+        }
+        // Remember where it is now, and any renewed bookmark.
+        let now = cpath.to_string_lossy().into_owned();
+        if r.path != now || located.new_bookmark.is_some() {
+            r.path = now;
+            if located.new_bookmark.is_some() {
+                r.bookmark = located.new_bookmark;
+            }
+            moved = true;
         }
         let id = database_id_for(&cpath);
         // Route startup hydration through the same collision check as
@@ -1524,16 +1622,23 @@ pub fn list_databases(
                 guard.databases.insert(id, {
                     let mut database = RegisteredDatabase::new(cpath, r.name.clone());
                     database.trove_uuid = r.trove_uuid.clone();
+                    database.in_place = located.in_place;
                     database
                 });
             }
             Err(e) => eprintln!("trove: skipping recent database — {e}"),
         }
     }
+    if moved {
+        // Not fatal: the list is right for this run, and the next start redoes it.
+        if let Err(e) = save_recents(&app, &recents) {
+            eprintln!("trove: could not record the databases' new locations: {e}");
+        }
+    }
     let mut out: Vec<DatabaseDto> = guard
         .databases
         .iter()
-        .filter(|(_, rv)| rv.path.exists())
+        .filter(|(_, rv)| rv.in_place || rv.path.exists())
         .map(|(id, rv)| database_dto(id, rv))
         .collect();
     out.sort_by_key(|v| v.name.to_lowercase());
@@ -1548,10 +1653,13 @@ pub fn register_database(
     app: AppHandle,
     state: State<'_, DatabaseState>,
 ) -> Result<DatabaseDto, String> {
+    // iOS: a file opened in place is reachable only once access has started.
+    ios_files::begin_access(&local_path(&path));
     let cpath = canonicalize(&path);
     if !cpath.exists() {
         return Err(format!("no such file: {}", cpath.display()));
     }
+    let bookmark = take_bookmark(&cpath);
     let id = database_id_for(&cpath);
     let name = database_name(&cpath);
     {
@@ -1564,12 +1672,11 @@ pub fn register_database(
                 .expect("collision check saw it present");
             return Ok(database_dto(&id, rv));
         }
-        guard.databases.insert(
-            id.clone(),
-            RegisteredDatabase::new(cpath.clone(), name.clone()),
-        );
+        let mut registered = RegisteredDatabase::new(cpath.clone(), name.clone());
+        registered.in_place = bookmark.is_some();
+        guard.databases.insert(id.clone(), registered);
     }
-    persist_recent(&app, &cpath, &name, None)?;
+    persist_recent(&app, &cpath, &name, None, bookmark)?;
     let guard = state.lock().map_err(poisoned)?;
     let rv = guard
         .databases
@@ -1589,6 +1696,8 @@ pub fn create_database(
     // The file doesn't exist yet, so resolve to an absolute (un-canonicalized)
     // path for Database::create; canonicalize after it exists.
     let target = absolute(&local_path(&path));
+    // iOS: the save dialog's destination may be outside the app's own folder.
+    ios_files::begin_access(&target);
     // iOS's save dialog moves a zero-byte placeholder to the chosen path before
     // returning it; remove that placeholder so Database::create can write there.
     // A non-empty file is left alone and Database::create refuses it.
@@ -1598,6 +1707,7 @@ pub fn create_database(
     }
     let database = Database::create(&target, &password).map_err(|e| e.to_string())?;
     let cpath = std::fs::canonicalize(&target).unwrap_or(target);
+    let bookmark = take_bookmark(&cpath);
     let id = database_id_for(&cpath);
     let name = database_name(&cpath);
     {
@@ -1608,10 +1718,11 @@ pub fn create_database(
         guard.databases.insert(id.clone(), {
             let mut rv = RegisteredDatabase::new(cpath.clone(), name.clone());
             rv.database = Some(database);
+            rv.in_place = bookmark.is_some();
             rv
         });
     }
-    persist_recent(&app, &cpath, &name, None)?;
+    persist_recent(&app, &cpath, &name, None, bookmark)?;
     let guard = state.lock().map_err(poisoned)?;
     let rv = guard
         .databases
@@ -1703,6 +1814,7 @@ pub async fn biometric_enroll(
 ) -> Result<(), String> {
     let path = database_path(&id, &state)?;
     tauri::async_runtime::spawn_blocking(move || {
+        ios_files::prepare_read(&path)?;
         trove_core::Database::open(&path, &password)
             .map_err(|e| format!("that password does not open this database: {e}"))?;
         biometric::enroll(&path, &password).map_err(|e| e.to_string())
@@ -1751,14 +1863,17 @@ pub async fn unlock_database(
     // no other way to know that a save on THIS database takes two seconds rather
     // than fifty milliseconds, and a progress bar that guesses is a lie.
     let started = Instant::now();
-    let database =
-        tauri::async_runtime::spawn_blocking(move || Database::open(&open_path, &password))
-            .await
-            .map_err(|e| format!("unlock task panicked: {e}"))?
-            .map_err(|e| {
-                step(&app, "open", "failed", "wrong password");
-                e.to_string()
-            })?;
+    let database = tauri::async_runtime::spawn_blocking(move || {
+        // iOS: bring an iCloud file down, and let any other writer finish, first.
+        ios_files::prepare_read(&open_path)?;
+        Database::open(&open_path, &password).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("unlock task panicked: {e}"))?
+    .map_err(|e| {
+        step(&app, "open", "failed", "wrong password");
+        e.to_string()
+    })?;
     let open_ms = started.elapsed().as_millis() as u64;
     step(&app, "open", "done", "");
 
@@ -1913,6 +2028,7 @@ pub async fn database_changed_on_disk(app: AppHandle, id: String) -> Result<bool
 #[tauri::command]
 pub async fn reload_database(app: AppHandle, id: String) -> Result<Vec<EntryDto>, String> {
     on_database_mut(app, id, |v| {
+        ios_files::prepare_read(v.path())?;
         v.reload().map_err(|e| e.to_string())?;
         Ok(build_entry_dtos(v))
     })
@@ -3135,6 +3251,7 @@ pub async fn set_agent_key(
                         ),
                     )
                     .map_err(|e| e.to_string())?;
+                ios_files::prepare_read(database.path())?;
                 database.save().map_err(|e| e.to_string())?;
                 // Re-read so the key carries the policy just written. On
                 // disable the loader no longer returns it, so fall back to the
@@ -3212,6 +3329,97 @@ pub async fn set_agent_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn recent(path: &str, bookmark: Option<&[u8]>) -> RecentEntry {
+        RecentEntry {
+            path: path.to_string(),
+            name: "vault".to_string(),
+            trove_uuid: None,
+            bookmark: bookmark.map(|b| BASE64.encode(b)),
+        }
+    }
+
+    fn no_bookmarks(_: &[u8]) -> Result<ios_files::Resolved, String> {
+        panic!("a recent without a bookmark must not be resolved")
+    }
+
+    #[test]
+    fn a_bookmark_finds_the_database_where_it_is_now() {
+        let r = recent("/old/place/vault.kdbx", Some(b"bookmark"));
+        let located = locate_recent(&r, None, |bytes| {
+            assert_eq!(bytes, b"bookmark");
+            Ok(ios_files::Resolved {
+                path: PathBuf::from("/icloud/vault.kdbx"),
+                refreshed: None,
+            })
+        });
+        assert_eq!(
+            located,
+            Located {
+                path: PathBuf::from("/icloud/vault.kdbx"),
+                new_bookmark: None,
+                in_place: true,
+            }
+        );
+    }
+
+    #[test]
+    fn a_stale_bookmark_is_replaced_by_the_renewed_one() {
+        let r = recent("/icloud/vault.kdbx", Some(b"old"));
+        let located = locate_recent(&r, None, |_| {
+            Ok(ios_files::Resolved {
+                path: PathBuf::from("/icloud/vault.kdbx"),
+                refreshed: Some(b"new".to_vec()),
+            })
+        });
+        assert_eq!(located.new_bookmark, Some(BASE64.encode(b"new")));
+        assert!(located.in_place);
+    }
+
+    #[test]
+    fn a_bookmark_that_no_longer_resolves_falls_back_to_the_saved_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("vault.kdbx");
+        std::fs::write(&file, b"kdbx").unwrap();
+        let r = recent(file.to_str().unwrap(), Some(b"gone"));
+        let located = locate_recent(&r, None, |_| Err("file was deleted".to_string()));
+        assert_eq!(located.path, canonicalize(file.to_str().unwrap()));
+        assert!(!located.in_place);
+    }
+
+    #[test]
+    fn a_path_saved_in_an_earlier_install_is_found_in_this_one() {
+        // iOS: the app container's UUID changes on update. A database opened
+        // before bookmarks existed (Files' "Open in Trove" put it in Inbox) is
+        // found again under the new container.
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join("Documents/Inbox")).unwrap();
+        std::fs::write(home.path().join("Documents/Inbox/vault.kdbx"), b"kdbx").unwrap();
+        let r = recent(
+            "/private/var/mobile/Containers/Data/Application/OLD-UUID/Documents/Inbox/vault.kdbx",
+            None,
+        );
+        let located = locate_recent(&r, Some(home.path()), no_bookmarks);
+        assert_eq!(located.path, home.path().join("Documents/Inbox/vault.kdbx"));
+        assert!(!located.in_place);
+    }
+
+    #[test]
+    fn desktop_paths_are_used_as_saved() {
+        let r = recent("/home/me/vault.kdbx", None);
+        let located = locate_recent(&r, None, no_bookmarks);
+        assert_eq!(located.path, PathBuf::from("/home/me/vault.kdbx"));
+        assert_eq!(located.new_bookmark, None);
+    }
+
+    #[test]
+    fn recents_written_before_bookmarks_still_load_and_desktop_writes_no_bookmark_key() {
+        let old: Vec<RecentEntry> =
+            serde_json::from_str(r#"[{"path":"/a.kdbx","name":"a","trove_uuid":null}]"#).unwrap();
+        assert_eq!(old[0].bookmark, None);
+        let json = serde_json::to_string(&old).unwrap();
+        assert!(!json.contains("bookmark"), "{json}");
+    }
 
     #[test]
     fn build_info_serializes_the_build_number_field() {

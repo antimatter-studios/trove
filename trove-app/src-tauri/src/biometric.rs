@@ -163,11 +163,16 @@ mod imp {
     const USER_CANCELED: OSStatus = -128;
     const INTERACTION_NOT_ALLOWED: OSStatus = -25308;
 
-    /// A database is addressed by its canonical path, matching the desktop CLI.
+    /// A database is addressed by its canonical path, matching the desktop CLI;
+    /// one inside the app's own container by its path within it, because the
+    /// container's UUID changes when iOS updates the app.
     fn account(database: &Path) -> Result<String, String> {
         let canonical = database
             .canonicalize()
             .unwrap_or_else(|_| database.to_path_buf());
+        if let Some(relative) = crate::ios_files::container_relative(&canonical) {
+            return Ok(format!("app-container:{relative}"));
+        }
         canonical
             .to_str()
             .map(str::to_string)

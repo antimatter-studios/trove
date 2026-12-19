@@ -29,6 +29,8 @@ use zeroize::Zeroize;
 
 mod error;
 pub use error::Error;
+mod replace;
+pub use replace::{set_file_replacer, FileReplacer};
 pub mod revisions;
 pub mod settings;
 
@@ -857,18 +859,15 @@ fn adopt_other_settings(ours: &mut keepass::Database, theirs: &keepass::Database
     adopt_deletions(ours, theirs);
 }
 
-/// Serialize `db` under `key` into a temporary file next to `path`, returning
-/// the temporary path and its stamp — which a rename carries over to `path`.
+/// Serialize `db` under `key` into a temporary file for `path` (beside it,
+/// unless a [`FileReplacer`] says otherwise), returning the temporary path and
+/// its stamp — which a rename carries over to `path`.
 fn write_temp_file(
     db: &keepass::Database,
     path: &Path,
     key: keepass::DatabaseKey,
 ) -> Result<(PathBuf, FileStamp)> {
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
+    let dir = replace::temp_dir_for(path)?;
 
     let file_name = path
         .file_name()
@@ -1547,8 +1546,8 @@ impl Database {
                 }
             }
 
-            // Atomic replace. `rename` over an existing target is atomic on POSIX.
-            if let Err(e) = std::fs::rename(&tmp_path, &self.inner.path) {
+            // Atomic replace: by default `rename`, atomic on POSIX.
+            if let Err(e) = replace::replace(&tmp_path, &self.inner.path) {
                 let _ = std::fs::remove_file(&tmp_path);
                 return Err(Error::Io(e));
             }
@@ -3187,7 +3186,7 @@ impl Database {
                 let _ = std::fs::remove_file(&tmp_path);
                 continue;
             }
-            if let Err(e) = std::fs::rename(&tmp_path, other) {
+            if let Err(e) = replace::replace(&tmp_path, other) {
                 let _ = std::fs::remove_file(&tmp_path);
                 return Err(Error::Io(e));
             }
@@ -3691,6 +3690,103 @@ mod save_buffer_tests {
         )
         .expect("complete encrypted database");
         assert_eq!(std::fs::read(&path).expect("original file"), original);
+    }
+}
+
+/// A save through an installed [`FileReplacer`]: the temporary file goes where
+/// the replacer says, and the replacer puts it in place. The iPhone app relies on
+/// this for documents opened in place, whose folder it cannot write to.
+#[cfg(test)]
+mod replacer_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    /// Writes temporary files into its own folder and records each replace.
+    struct Elsewhere {
+        scratch: PathBuf,
+        replaced: Mutex<Vec<(PathBuf, PathBuf)>>,
+        asked: AtomicUsize,
+    }
+
+    impl FileReplacer for Elsewhere {
+        fn temp_dir_for(&self, _target: &Path) -> std::io::Result<PathBuf> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            Ok(self.scratch.clone())
+        }
+
+        fn replace(&self, tmp: &Path, target: &Path) -> std::io::Result<()> {
+            self.replaced
+                .lock()
+                .unwrap()
+                .push((tmp.to_path_buf(), target.to_path_buf()));
+            std::fs::rename(tmp, target)
+        }
+    }
+
+    #[test]
+    fn create_and_save_go_through_the_installed_replacer() {
+        let home = tempfile::tempdir().expect("database folder");
+        let scratch = tempfile::tempdir().expect("scratch folder");
+        let path = home.path().join("phone.kdbx");
+        let replacer = Arc::new(Elsewhere {
+            scratch: scratch.path().to_path_buf(),
+            replaced: Mutex::new(Vec::new()),
+            asked: AtomicUsize::new(0),
+        });
+
+        replace::with_test_replacer(replacer.clone(), || {
+            let mut database = Database::create(&path, "pw").expect("create");
+            database.add_entry("mail").expect("add entry");
+            database.save().expect("save");
+        });
+
+        // Two writes, create then save, each written in the scratch folder and
+        // swapped in by the replacer; nothing was ever written beside the file.
+        let replaced = replacer.replaced.lock().unwrap();
+        assert_eq!(replaced.len(), 2, "{replaced:?}");
+        for (tmp, target) in replaced.iter() {
+            assert_eq!(tmp.parent(), Some(scratch.path()));
+            assert_eq!(target, &path);
+        }
+        assert_eq!(replacer.asked.load(Ordering::SeqCst), 2);
+        let beside: Vec<_> = std::fs::read_dir(home.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(beside, vec![std::ffi::OsString::from("phone.kdbx")]);
+        assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 0);
+
+        let reopened = Database::open(&path, "pw").expect("reopen");
+        assert!(reopened.list_entries().iter().any(|e| e.title == "mail"));
+    }
+
+    #[test]
+    fn a_failed_replace_fails_the_save_and_leaves_no_temporary_file() {
+        struct Refuses(PathBuf);
+        impl FileReplacer for Refuses {
+            fn temp_dir_for(&self, _target: &Path) -> std::io::Result<PathBuf> {
+                Ok(self.0.clone())
+            }
+            fn replace(&self, _tmp: &Path, _target: &Path) -> std::io::Result<()> {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "no access to the folder",
+                ))
+            }
+        }
+        let home = tempfile::tempdir().expect("database folder");
+        let scratch = tempfile::tempdir().expect("scratch folder");
+        let path = home.path().join("phone.kdbx");
+
+        let result =
+            replace::with_test_replacer(Arc::new(Refuses(scratch.path().to_path_buf())), || {
+                Database::create(&path, "pw").map(|_| ())
+            });
+
+        assert!(matches!(result, Err(Error::Io(_))), "{result:?}");
+        assert!(!path.exists());
+        assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 0);
     }
 }
 
