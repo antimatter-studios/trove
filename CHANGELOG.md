@@ -4,6 +4,25 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.7 — 2026-12-19
+
+**The iPhone app keeps its databases across updates and takes in iCloud
+conflicts.** A database picked in Files is now opened where it is, in iCloud
+Drive or another provider, instead of as a temporary copy, and Trove keeps a
+security-scoped bookmark for it, so the Databases list survives app updates,
+moves and renames. Paths inside the app's own folder follow it to its new
+location after an update, and Face ID enrolment survives updates too. Reads
+and saves go through the iOS file coordinator, so the provider brings the
+latest copy down before Trove reads or merges it, and saves replace the file
+the way the provider expects. (#541)
+
+When the phone and another device both save while out of touch, iCloud keeps
+one save as the file and the other as a conflict version. Trove now merges
+those versions in on unlock, reload and each change check, with the usual
+entry merge: the newer change to an entry wins and the other goes into its
+history, from where it can be restored. Only merged versions are marked
+resolved. trove-core gains `Database::merge_copy` for such copies. (#542)
+
 ## v0.32.6 — 2026-12-18
 
 **The phone header stays usable over dialogs, and its icons are larger.**
