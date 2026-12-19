@@ -5,11 +5,11 @@ import { Icon } from './icons.jsx';
 import { buildTree, resolveEntryPath, isVisibleIn, recycleBinPath } from './tree.js';
 import * as api from './api.js';
 import { Sidebar, EntryList, Detail } from './views.jsx';
-import { Home, TwoFactorList, MobileHeader } from './home.jsx';
+import { Home, TwoFactorList, MobileHeader, OpenDatabasePane } from './home.jsx';
 import { DatabaseSync, EntryHistoryModal } from './DatabaseSync.jsx';
 import { useDragController, DragGhost, rowAt, overList } from './drag.jsx';
 import { dropZone, indexTree, resolveGroupDrop, resolveEntryDrop } from './dnd.js';
-import { Unlock, CommandPalette, EntryForm, TotpImportModal, ConfirmDelete, HelpModal, ThemeMenu, DatabaseSwitcher, DatabaseMetadataModal, OpenDatabaseModal, ClipboardToast, PlainToast, SettingsModal, NewDatabaseModal, EditFolderModal } from './overlays.jsx';
+import { Unlock, CommandPalette, EntryForm, TotpImportModal, ConfirmDelete, HelpModal, ThemeMenu, DatabaseSwitcher, DatabaseMetadataModal, ClipboardToast, PlainToast, SettingsModal, NewDatabaseModal, EditFolderModal } from './overlays.jsx';
 // Trove — main app (multi-database, backed by real .kdbx files via src/api.js)
 
 const { useState, useEffect, useRef, useCallback } = React;
@@ -158,7 +158,6 @@ function App() {
   const [metadataOpen, setMetadataOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const [historyEntry, setHistoryEntry] = useState(null);
-  const [openDatabase, setOpenDatabase] = useState(false);
   // Which build this is. A dev window and an installed one look identical
   // otherwise, which makes "is this even my change?" a guess.
   const [build, setBuild] = useState(null);
@@ -243,7 +242,7 @@ function App() {
     setHistoryEntry(null); setPalette(false); setForm(null); setTotpImport(null);
     setGroupEditor(null); setDel(null); setHelp(false); setSettingsOpen(false);
     setThemeMenu(false); setSwitcher(false); setMetadataOpen(false);
-    setNewDatabasePath(null); setOpenDatabase(false);
+    setNewDatabasePath(null);
   };
   const openSettings = useCallback(() => {
     closeOverlays();
@@ -325,7 +324,7 @@ function App() {
   }, [filtered, selId, patch]);
 
   const selected = entries.find((e) => e.id === selId) || null;
-  const anyOverlay = palette || form || totpImport || del || help || openDatabase || metadataOpen || historyEntry;
+  const anyOverlay = palette || form || totpImport || del || help || metadataOpen || historyEntry;
 
   // ---- fetch secret detail (notes / custom fields / password) on selection ----
   // Re-runs on selection change AND when the selected entry's content changes:
@@ -424,7 +423,6 @@ function App() {
     try { dto = await api.registerDatabase(path); } catch (e) { flashPlain("Couldn't open database: " + (e?.message || e)); return; }
     setDatabases((vs) => vs.some((v) => v.id === dto.id) ? vs : [...vs, withViewState(dto)]);
     setActiveId(dto.id);
-    setOpenDatabase(false);
     setSyncOpen(false);
     if (dto.locked) {
       setCenterView("unlock");
@@ -569,7 +567,7 @@ function App() {
   const openDatabaseFromHome = (target) => {
     if (!target) return;
     setActiveId(target.id);
-    setOpenDatabase(false); setSwitcher(false); setSyncOpen(false); setHistoryEntry(null);
+    setSwitcher(false); setSyncOpen(false); setHistoryEntry(null);
     setPalette(false); setForm(null); setTotpImport(null); setDel(null); setRevealed(false);
     if (target.locked) {
       setCenterView("unlock");
@@ -616,7 +614,10 @@ function App() {
       ? { ...x, selId: entry.id, group: entry.groupPath || "__root" }
       : x));
   };
-  const openDatabasePicker = () => { setOpenDatabase(true); };
+  // Open database is a page in the main window, like Home and 2FA.
+  const openDatabasePicker = () => {
+    closeOverlays(); setSyncOpen(false); setCenterView("open"); setMobilePane("open");
+  };
   const newDatabaseFromHome = () => { newDatabase(); };
   const revisionRefreshed = async (id = database.id) => {
     const [entries, groups] = await Promise.all([api.listEntries(id), api.listGroups(id)]);
@@ -655,7 +656,7 @@ function App() {
     if (!remaining.length) {
       // Removing the last database leaves Home's empty state in view. Do not
       // force the database picker open: Home is always the landing overview.
-      setSwitcher(false); setCenterView("home"); setMobilePane("home"); setOpenDatabase(false);
+      setSwitcher(false); setCenterView("home"); setMobilePane("home");
     }
     flashPlain("Removed from Trove; file kept: " + (removed?.path || removed?.file || id));
   };
@@ -680,7 +681,6 @@ function App() {
     setMobilePane("list");
     setAutoUnlockId(null);
     setNewDatabasePath(null);
-    setOpenDatabase(false);
     flashPlain("Created " + dto.file);
   };
 
@@ -896,7 +896,7 @@ function App() {
       label: "Switch to " + v.name + (v.locked ? " (locked)" : ""), icon: "shield",
       kbd: "⌘" + (databases.indexOf(v) + 1), run: () => switchDatabase(v.id),
     })),
-    { label: "Open database…", icon: "file", kbd: "⌘O", run: () => setOpenDatabase(true) },
+    { label: "Open database…", icon: "file", kbd: "⌘O", run: openDatabasePicker },
     { label: theme === "dark" ? "Switch to light theme" : "Switch to dark theme", icon: theme === "dark" ? "sun" : "moon", kbd: "⌘J", run: toggleTheme },
     { label: "Change color theme…", icon: "droplet", run: () => setThemeMenu(true) },
     { label: "Keyboard shortcuts", icon: "command", kbd: "?", run: () => setHelp(true) },
@@ -917,19 +917,19 @@ function App() {
         if (v) { e.preventDefault(); switchDatabase(v.id); }
         return;
       }
-      if (mod && e.key.toLowerCase() === "o") { e.preventDefault(); setOpenDatabase(true); return; }
+      if (mod && e.key.toLowerCase() === "o") { e.preventDefault(); openDatabasePicker(); return; }
       if (mod && e.key.toLowerCase() === "j") { e.preventDefault(); return toggleTheme(); }
       if (e.key === "Escape") {
         if (historyEntry) return setHistoryEntry(null);
         if (palette) return setPalette(false);
         if (switcher) return setSwitcher(false);
         if (themeMenu) return setThemeMenu(false);
-        if (openDatabase) return setOpenDatabase(false);
         if (totpImport) return setTotpImport(null);
         if (form) return setForm(null);
         if (del) return setDel(null);
         if (help) return setHelp(false);
         if (clip) return stopClip();
+        if (centerView === "open") return goHome();
         if (!locked && query) return setQuery("");
         return;
       }
@@ -1037,7 +1037,12 @@ function App() {
             no bar: the persistent header and the page's own top action are enough. */}
         {isMobile && !(centerView === "home" && !syncOpen) && (
           <div className="mobile-bar">
-            {centerView === "totp" && !syncOpen ? (
+            {centerView === "open" && !syncOpen ? (
+              <>
+                <button className="mobile-back" onClick={goHome} aria-label="Back to home"><Icon name="chevron" size={16} className="back-chev" /> Home</button>
+                <span className="mobile-title">Open database</span>
+              </>
+            ) : centerView === "totp" && !syncOpen ? (
               <>
                 <button className="mobile-back" onClick={goHome} aria-label="Back to home"><Icon name="chevron" size={16} className="back-chev" /> Home</button>
                 <span className="mobile-title">Two-Factor Authentication</span>
@@ -1076,7 +1081,7 @@ function App() {
         )}
 
         {/* body */}
-        <div className={"body" + (isMobile ? " mobile" : "")} data-pane={isMobile ? (syncOpen ? "sync" : (centerView === "home" || centerView === "totp" || centerView === "unlock" ? centerView : mobilePane)) : undefined} style={{ "--sidebar-w": sidebarW + "px", "--list-w": listW + "px" }}>
+        <div className={"body" + (isMobile ? " mobile" : "")} data-pane={isMobile ? (syncOpen ? "sync" : (centerView === "home" || centerView === "totp" || centerView === "open" || centerView === "unlock" ? centerView : mobilePane)) : undefined} style={{ "--sidebar-w": sidebarW + "px", "--list-w": listW + "px" }}>
           <Sidebar
             tree={tree} selectedGroup={syncOpen ? null : group}
             onSelectGroup={(g) => { setSyncOpen(false); setGroup(g); setCenterView("database"); if (isMobile) setMobilePane("list"); }}
@@ -1091,7 +1096,23 @@ function App() {
             onDelta={(inc) => setSidebarW((w) => clampW(w + inc, SIDEBAR_MIN, SIDEBAR_MAX))}
             onReset={() => setSidebarW(DEFAULT_SIDEBAR_W)}
           />
-          {centerView === "home" ? (
+          {centerView === "open" ? (
+            <>
+              <OpenDatabasePane
+                databases={databases}
+                mobile={isMobile}
+                onOpen={(db) => openDatabaseFromHome(db)}
+                onBrowse={browseDatabase}
+                onNewDatabase={newDatabaseFromHome}
+              />
+              <ResizeHandle
+                label="Resize detail"
+                onDelta={(inc) => setListW((w) => clampW(w + inc, LIST_MIN, LIST_MAX))}
+                onReset={() => setListW(DEFAULT_LIST_W)}
+              />
+              <Detail databaseId={null} appActions={appActions} entry={null} notes="" fields={[]} password="" onCopy={() => {}} copiedKey={null} />
+            </>
+          ) : centerView === "home" ? (
             <>
               <Home
                 databases={databases}
@@ -1183,10 +1204,9 @@ function App() {
         {help && <HelpModal onClose={() => setHelp(false)} />}
         {settingsOpen && settings && <SettingsModal settings={settings} onChange={saveSettings} onClose={() => setSettingsOpen(false)} theme={theme} onTheme={setTheme} />}
         {themeMenu && <ThemeMenu theme={theme} accent={accent} onTheme={setTheme} onAccent={setAccent} onClose={() => setThemeMenu(false)} />}
-        {switcher && <DatabaseSwitcher databases={databases} activeId={activeId} onSwitch={switchDatabase} onSave={saveDatabase} onRemove={removeDatabase} onOpenNew={() => setOpenDatabase(true)} onNewDatabase={newDatabase} onClose={() => setSwitcher(false)} />}
+        {switcher && <DatabaseSwitcher databases={databases} activeId={activeId} onSwitch={switchDatabase} onSave={saveDatabase} onRemove={removeDatabase} onOpenNew={openDatabasePicker} onNewDatabase={newDatabase} onClose={() => setSwitcher(false)} />}
         {metadataOpen && !database.locked && <DatabaseMetadataModal databaseId={database.id} databaseName={database.name} onClose={() => setMetadataOpen(false)} onSaved={(metadata) => { patch({ troveUuid: metadata?.troveUuid || null }); flashPlain("Database metadata saved"); }} />}
         {newDatabasePath && <NewDatabaseModal path={newDatabasePath} onCreate={createDatabase} onClose={() => setNewDatabasePath(null)} />}
-        {openDatabase && <OpenDatabaseModal recents={databases} activeId={activeId} onPick={(v) => { setOpenDatabase(false); switchDatabase(v.id); }} onBrowse={browseDatabase} onClose={() => setOpenDatabase(false)} />}
 
         <DragGhost drag={drag} />
 

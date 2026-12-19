@@ -253,6 +253,66 @@ function TwoFactorList({ databases, onOpenEntry, onUnlockDatabase, onCopy, copie
   );
 }
 
+// Open database, as a page in the main window (no popup): the picker for a new
+// file at the top, and every database opened before below, as on Home.
+function OpenDatabasePane({ databases, mobile, onOpen, onBrowse, onNewDatabase }) {
+  return (
+    <div className="pane open-db" role="region" aria-label="Open database">
+      <div className="totp-scroll">
+        <div className={"totp-head" + (mobile ? " mobile-compact" : "")}>
+          <div className="home-badge"><Icon name="file" size={24} /></div>
+          <div>
+            {!mobile && <h2>Open database</h2>}
+            <p>Choose a KeePass <span className="mono">.kdbx</span> file. Trove opens it where it is, on this device or in a synced folder, and keeps it in your list.</p>
+          </div>
+        </div>
+
+        <div className="open-db-actions">
+          <button className="btn-primary open-db-browse" onClick={onBrowse}>
+            <Icon name="folder" size={15} /> {mobile ? "Choose from Files…" : "Choose file…"}
+          </button>
+          <button className="btn-ghost open-db-new" onClick={onNewDatabase}>
+            <Icon name="plus" size={15} /> New database
+          </button>
+        </div>
+
+        {databases.length > 0 && (
+          <section className="open-db-recent" aria-label="Opened before">
+            <div className="home-section-head">
+              <div>
+                <div className="home-sec-label">Opened before</div>
+                <div className="home-sec-sub">{databases.length} {databases.length === 1 ? "database" : "databases"}</div>
+              </div>
+            </div>
+            <div className="home-databases">
+              {databases.map((db) => {
+                const locked = !!db.locked;
+                return (
+                  <div key={db.id} className={"home-db-card" + (locked ? " is-locked" : " is-unlocked")} data-database-id={db.id}>
+                    <div className={"home-db-icon" + (db.readOnly ? " read-only" : "")}>
+                      <Icon name={locked ? "lock" : "unlock"} size={19} />
+                    </div>
+                    <div className="home-db-meta">
+                      <div className="home-db-name">{db.name}</div>
+                      <div className="home-db-path" title={db.path || db.file}>{db.path || db.file}</div>
+                    </div>
+                    <span className={"home-db-state" + (db.readOnly ? " read-only" : locked ? " locked" : " unlocked")}>
+                      {db.readOnly ? "Read only" : locked ? "Locked" : "Unlocked"}
+                    </span>
+                    <button className={"btn-" + (locked ? "accent" : "ghost") + " home-db-action"} onClick={() => onOpen(db)}>
+                      <Icon name={locked ? "unlock" : "folder"} size={14} /> {locked ? "Unlock" : "Open"}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function MobileHeader({ onHome, onSettings, onSwitcher, hasDatabases, version }) {
   return (
     <header className="mobile-header">
@@ -281,4 +341,4 @@ function MobileHeader({ onHome, onSettings, onSwitcher, hasDatabases, version })
   );
 }
 
-export { Home, TwoFactorList, MobileHeader };
+export { Home, TwoFactorList, MobileHeader, OpenDatabasePane };

@@ -1163,7 +1163,8 @@ textarea.inp { height: auto; padding: 10px 12px; resize: vertical; line-height: 
 
 /* ============ HOME + 2FA LIST ============ */
 .body > .pane.home,
-.body > .pane.totp {
+.body > .pane.totp,
+.body > .pane.open-db {
   flex: 1 1 var(--list-w, 360px); min-width: 340px; min-height: 0;
   background: var(--bg-0); display: flex; flex-direction: column;
 }
@@ -1174,6 +1175,9 @@ textarea.inp { height: auto; padding: 10px 12px; resize: vertical; line-height: 
   overflow-y: auto; overflow-x: hidden; padding: 22px 24px 30px; box-sizing: border-box;
 }
 .home-bottom-actions { display: flex; gap: 8px; margin-top: 16px; min-width: 0; }
+/* Open database: the two ways in sit under the title, then the list. */
+.open-db-actions { display: flex; gap: 8px; margin-bottom: 26px; min-width: 0; }
+.open-db-actions > button { flex: 1 1 0; min-width: 0; }
 .home-totp { margin-bottom: 20px; min-width: 0; }
 .home-totp .totp-rows { margin-bottom: 8px; }
 .home-totp-empty {
@@ -1337,10 +1341,13 @@ textarea.inp { height: auto; padding: 10px 12px; resize: vertical; line-height: 
   .titlebar { display: none; }
   .body.mobile > .pane.home,
   .body.mobile > .pane.totp,
+  .body.mobile > .pane.open-db,
   .body.mobile > .pane.unlock-pane { display: none; flex: 1 1 100%; width: 100%; max-width: 100%; min-width: 0; }
   .body.mobile[data-pane="home"] > .pane.home,
   .body.mobile[data-pane="totp"] > .pane.totp,
+  .body.mobile[data-pane="open"] > .pane.open-db,
   .body.mobile[data-pane="unlock"] > .pane.unlock-pane { display: flex; }
+  .body.mobile .open-db-actions { margin-bottom: 20px; }
   .body.mobile .detail-bar { display: none; }
   .body.mobile .home-scroll, .body.mobile .totp-scroll { padding: 16px 14px calc(24px + env(safe-area-inset-bottom, 0px)); }
   .body.mobile .home-actions { grid-template-columns: 1fr; }
