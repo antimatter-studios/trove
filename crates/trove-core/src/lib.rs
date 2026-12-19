@@ -294,7 +294,8 @@ impl MergeSummary {
         }
     }
 
-    fn is_empty(&self) -> bool {
+    /// True when the merge changed nothing.
+    pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
 }
@@ -3068,6 +3069,34 @@ impl Database {
         let mut file = std::fs::File::open(source)?;
         let key = database_key(source_password, source_keyfile)?;
         let other = keepass::Database::open(&mut file, key).map_err(open_err_to_error)?;
+        let summary = self.merge_database(&other)?;
+        self.save()?;
+        Ok(summary)
+    }
+
+    /// Merge a copy of this database that a sync service set aside, such as an
+    /// iCloud conflict version or a Dropbox "conflicted copy": the same entry
+    /// merge as [`merge_from`](Self::merge_from), with this database's own key,
+    /// since the copy is this database saved elsewhere. Not saved: the caller
+    /// saves once after merging every copy.
+    pub fn merge_copy(&mut self, copy: &Path) -> Result<MergeSummary> {
+        let mut file = match std::fs::File::open(copy) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(Error::NotFound(copy.to_path_buf()))
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let other =
+            keepass::Database::open(&mut file, self.current_key()?).map_err(open_err_to_error)?;
+        self.merge_database(&other)
+    }
+
+    /// The entry merge shared by [`merge_from`](Self::merge_from) and
+    /// [`merge_copy`](Self::merge_copy): the newer change to each entry wins and
+    /// the other goes into its history. A merge that fails leaves this database
+    /// as it was.
+    fn merge_database(&mut self, other: &keepass::Database) -> Result<MergeSummary> {
         // The KDBX merge algorithm reconciles DIVERGED COPIES of one database
         // (shared UUIDs). Two unrelated databases have different root UUIDs and
         // the upstream merge panics on them — refuse cleanly instead.
@@ -3079,15 +3108,14 @@ impl Database {
                     .to_string(),
             ));
         }
-        let log = self
-            .inner
-            .db
-            .merge(&other)
+        let mut merged = self.inner.db.clone();
+        let log = merged
+            .merge(other)
             .map_err(|e| Error::Kdbx(format!("merge: {e}")))?;
+        self.inner.db = merged;
         self.settle_merged_histories(&log);
         let mut summary = MergeSummary::default();
         summary.count(&log);
-        self.save()?;
         Ok(summary)
     }
 

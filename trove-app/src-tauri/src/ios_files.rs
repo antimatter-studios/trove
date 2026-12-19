@@ -13,6 +13,11 @@
 //! writes it in the folder iOS sets aside for replacing that file, and swaps it in
 //! under a file coordinator, as a document-based iOS app does.
 //!
+//! When two devices save while out of touch, iCloud keeps one save as the file
+//! and the other as a *conflict version* beside it. [`conflict_copies`] lists
+//! those, Trove merges each into the database with its usual entry merge, and
+//! [`resolve_conflicts`] tells iOS they are dealt with.
+//!
 //! Everything here is a no-op on other platforms, where paths last and the
 //! default write-beside-and-rename works.
 
@@ -62,8 +67,8 @@ mod imp {
     use objc2_foundation::{
         NSData, NSError, NSFileCoordinator, NSFileCoordinatorReadingOptions,
         NSFileCoordinatorWritingOptions, NSFileManager, NSFileManagerItemReplacementOptions,
-        NSSearchPathDirectory, NSSearchPathDomainMask, NSString, NSURLBookmarkCreationOptions,
-        NSURLBookmarkResolutionOptions, NSURL,
+        NSFileVersion, NSSearchPathDirectory, NSSearchPathDomainMask, NSString,
+        NSURLBookmarkCreationOptions, NSURLBookmarkResolutionOptions, NSURL,
     };
 
     /// Paths whose security-scoped access this process has started, so each is
@@ -174,6 +179,54 @@ mod imp {
         let file = url(path);
         if manager.isUbiquitousItemAtURL(&file) {
             let _ = manager.startDownloadingUbiquitousItemAtURL_error(&file);
+        }
+    }
+
+    fn unresolved_versions(path: &Path) -> Vec<Retained<NSFileVersion>> {
+        NSFileVersion::unresolvedConflictVersionsOfItemAtURL(&url(path))
+            .map(|versions| versions.to_vec())
+            .unwrap_or_default()
+    }
+
+    /// The conflict copies iCloud set aside for `path`: one per other device
+    /// whose edit lost the race to become the file. Each is a whole file Trove
+    /// can open and merge. Copies not on the phone yet wait for a later look.
+    pub fn conflict_copies(path: &Path) -> Vec<PathBuf> {
+        unresolved_versions(path)
+            .iter()
+            .filter(|version| version.hasLocalContents())
+            .filter_map(|version| path_of(&version.URL()))
+            .collect()
+    }
+
+    /// Tell iOS the `merged` conflict copies of `path` are dealt with, and
+    /// delete them. Copies that came in since are left for the next merge.
+    pub fn resolve_conflicts(path: &Path, merged: &[PathBuf]) -> Result<(), String> {
+        let coordinator = NSFileCoordinator::new();
+        let mut error: Option<Retained<NSError>> = None;
+        let (target, merged) = (path.to_path_buf(), merged.to_vec());
+        let block = RcBlock::new(move |_: NonNull<NSURL>| {
+            for version in unresolved_versions(&target) {
+                if path_of(&version.URL()).is_some_and(|p| merged.contains(&p)) {
+                    version.setResolved(true);
+                    // Resolved is enough for iOS; removing frees the space.
+                    let _ = version.removeAndReturnError();
+                }
+            }
+        });
+        coordinator.coordinateWritingItemAtURL_options_error_byAccessor(
+            &url(path),
+            NSFileCoordinatorWritingOptions(0),
+            Some(&mut error),
+            &block,
+        );
+        match error {
+            Some(e) => Err(format!(
+                "resolving conflicts on {}: {}",
+                path.display(),
+                describe(&e)
+            )),
+            None => Ok(()),
         }
     }
 
@@ -298,9 +351,18 @@ mod imp {
         Ok(())
     }
     pub fn start_download(_path: &Path) {}
+    pub fn conflict_copies(_path: &Path) -> Vec<PathBuf> {
+        Vec::new()
+    }
+    pub fn resolve_conflicts(_path: &Path, _merged: &[PathBuf]) -> Result<(), String> {
+        Ok(())
+    }
 }
 
-pub use imp::{begin_access, bookmark, end_access, prepare_read, resolve, start_download};
+pub use imp::{
+    begin_access, bookmark, conflict_copies, end_access, prepare_read, resolve, resolve_conflicts,
+    start_download,
+};
 
 /// The current install's container (its `HOME`) on iOS; `None` elsewhere.
 pub fn container_home() -> Option<PathBuf> {
@@ -369,6 +431,8 @@ mod tests {
         assert!(bookmark(path).is_err());
         assert!(resolve(b"bytes").is_err());
         assert!(prepare_read(path).is_ok());
+        assert!(conflict_copies(path).is_empty());
+        assert!(resolve_conflicts(path, &[]).is_ok());
         assert_eq!(container_home(), None);
     }
 }
