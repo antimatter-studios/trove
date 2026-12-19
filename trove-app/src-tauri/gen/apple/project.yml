@@ -57,8 +57,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 0.32.6
-        CFBundleVersion: "0.32.6"
+        CFBundleShortVersionString: 0.32.7
+        CFBundleVersion: "0.32.7"
         NSFaceIDUsageDescription: Trove uses Face ID to unlock a database you have already opened with its password.
         CFBundleDocumentTypes:
           - CFBundleTypeName: KeePass Database

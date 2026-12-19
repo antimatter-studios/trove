@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.32.7
+The iPhone app opens a database where it is, in iCloud Drive or another file provider, and keeps a bookmark to it, so the Databases list survives app updates, moves and renames; Face ID enrolment survives updates too. Reads and saves go through the iOS file coordinator so the latest copy is merged, and conflict versions iCloud keeps when two devices save offline are merged in, with the other device's edit kept in history.
+
 ### v0.32.6
 On the phone, dialogs open below the persistent header, so Settings is no longer cut off at the top and tall dialogs scroll from their top. Home, Settings and Switch database in the header close any open dialog first, tapping the Trove logo or title goes Home, and the header icons are 1.5x larger.
 
@@ -453,6 +456,3 @@ The iOS XcodeGen spec names the `AppIcon` asset catalog so regenerating the proj
 
 ### v0.31.0
 Trove opens on a Home page listing your databases and their lock state, with quick actions and a Two-Factor Authentication view that lists TOTP codes grouped by database, with live codes, countdowns and sensitive copy. The desktop keeps its three-pane layout, while the iPhone app gains a persistent header with Home, 2FA, Databases, Open database and Settings actions.
-
-### v0.30.0
-On the iPhone app, the unlocked screen shows one pane at a time with a compact navigation bar and back control, and a `.kdbx` opened from Files or the share sheet is copied in, registered and selected, including on cold launch. Typing a password while recents load no longer clears it. Desktop keeps its three-pane layout.
