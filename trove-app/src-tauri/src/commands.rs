@@ -1866,7 +1866,10 @@ pub async fn unlock_database(
     let database = tauri::async_runtime::spawn_blocking(move || {
         // iOS: bring an iCloud file down, and let any other writer finish, first.
         ios_files::prepare_read(&open_path)?;
-        Database::open(&open_path, &password).map_err(|e| e.to_string())
+        let mut database = Database::open(&open_path, &password).map_err(|e| e.to_string())?;
+        // iOS: take in what another device saved while out of touch.
+        merge_provider_conflicts(&mut database);
+        Ok::<_, String>(database)
     })
     .await
     .map_err(|e| format!("unlock task panicked: {e}"))?
@@ -2014,9 +2017,79 @@ pub async fn set_settings(app: AppHandle, settings: Settings) -> Result<(), Stri
 #[tauri::command]
 pub async fn database_changed_on_disk(app: AppHandle, id: String) -> Result<bool, String> {
     on_database_mut(app, id, |v| {
-        Ok(v.take_merged_on_save().is_some() || v.changed_on_disk())
+        let merged_conflicts = merge_provider_conflicts(v);
+        let merged_on_save = v.take_merged_on_save().is_some();
+        Ok(merged_conflicts || merged_on_save || v.changed_on_disk())
     })
     .await
+}
+
+/// Conflict copies that will not merge, because they open with another
+/// password or are another database: left for the user to deal with, and not
+/// tried again on every look.
+static UNMERGEABLE: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Merge the conflict copies the file provider set aside for this database
+/// (iOS: iCloud's conflict versions, one per device whose offline save lost
+/// the race). Each goes through the usual entry merge: the newer change to an
+/// entry wins and the other goes into its history, so nothing is lost and the
+/// history view can put either version back on top. Returns whether the
+/// database changed; failures are logged, never shown, and tried again later.
+fn merge_provider_conflicts(database: &mut Database) -> bool {
+    let copies = ios_files::conflict_copies(database.path());
+    if copies.is_empty() {
+        return false;
+    }
+    merge_conflict_copies(database, copies, ios_files::resolve_conflicts).unwrap_or_else(|e| {
+        eprintln!(
+            "trove: merging conflict copies of {}: {e}",
+            database.path().display()
+        );
+        false
+    })
+}
+
+/// [`merge_provider_conflicts`] with the copies and the provider's "resolved"
+/// call passed in. The merged database is saved before any copy is resolved,
+/// and only copies that merged are resolved.
+fn merge_conflict_copies(
+    database: &mut Database,
+    copies: Vec<PathBuf>,
+    resolve: impl FnOnce(&Path, &[PathBuf]) -> Result<(), String>,
+) -> Result<bool, String> {
+    let copies: Vec<PathBuf> = {
+        let skip = UNMERGEABLE.lock().unwrap_or_else(|e| e.into_inner());
+        copies.into_iter().filter(|c| !skip.contains(c)).collect()
+    };
+    let mut merged = Vec::new();
+    let mut changed = false;
+    for copy in copies {
+        match database.merge_copy(&copy) {
+            Ok(summary) => {
+                changed |= !summary.is_empty();
+                merged.push(copy);
+            }
+            // Another password, or not a copy of this database: retrying
+            // cannot help.
+            Err(e @ (trove_core::Error::BadPassword | trove_core::Error::Kdbx(_))) => {
+                eprintln!("trove: conflict copy {} left as is: {e}", copy.display());
+                UNMERGEABLE
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(copy);
+            }
+            // Not on the phone yet, or a read error: next time.
+            Err(e) => eprintln!("trove: conflict copy {} not read: {e}", copy.display()),
+        }
+    }
+    if changed {
+        ios_files::prepare_read(database.path())?;
+        database.save().map_err(|e| e.to_string())?;
+    }
+    if !merged.is_empty() {
+        resolve(database.path(), &merged)?;
+    }
+    Ok(changed)
 }
 
 /// Re-read a database whose file was changed by something else, returning the
@@ -2030,6 +2103,7 @@ pub async fn reload_database(app: AppHandle, id: String) -> Result<Vec<EntryDto>
     on_database_mut(app, id, |v| {
         ios_files::prepare_read(v.path())?;
         v.reload().map_err(|e| e.to_string())?;
+        merge_provider_conflicts(v);
         Ok(build_entry_dtos(v))
     })
     .await
@@ -3385,6 +3459,78 @@ mod tests {
         let located = locate_recent(&r, None, |_| Err("file was deleted".to_string()));
         assert_eq!(located.path, canonicalize(file.to_str().unwrap()));
         assert!(!located.in_place);
+    }
+
+    /// A database and a conflict copy of it, as iCloud leaves them when the
+    /// Mac saved offline: the copy has an entry the file does not.
+    fn database_with_conflict_copy(dir: &Path) -> (PathBuf, PathBuf) {
+        let file = dir.join("vault.kdbx");
+        let copy = dir.join("conflict.kdbx");
+        let mut database = Database::create(&file, "pw").unwrap();
+        database.add_entry("on-both").unwrap();
+        database.save().unwrap();
+        drop(database);
+        std::fs::copy(&file, &copy).unwrap();
+        let mut mac = Database::open(&copy, "pw").unwrap();
+        mac.add_entry("saved-on-the-mac").unwrap();
+        mac.save().unwrap();
+        (file, copy)
+    }
+
+    #[test]
+    fn a_conflict_copy_is_merged_and_saved_before_it_is_resolved() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, copy) = database_with_conflict_copy(dir.path());
+        let mut database = Database::open(&file, "pw").unwrap();
+
+        let mut resolved = Vec::new();
+        let changed = merge_conflict_copies(&mut database, vec![copy.clone()], |path, merged| {
+            // Resolving deletes the copy, so the file must hold it first.
+            let on_disk = Database::open(path, "pw").unwrap();
+            assert!(on_disk.find_by_title("saved-on-the-mac").is_some());
+            resolved = merged.to_vec();
+            Ok(())
+        })
+        .unwrap();
+
+        assert!(changed);
+        assert_eq!(resolved, vec![copy]);
+        assert!(database.find_by_title("saved-on-the-mac").is_some());
+        assert!(database.find_by_title("on-both").is_some());
+    }
+
+    #[test]
+    fn a_conflict_copy_that_will_not_open_is_left_and_not_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, _) = database_with_conflict_copy(dir.path());
+        let other_password = dir.path().join("other-password.kdbx");
+        Database::create(&other_password, "not-pw").unwrap();
+        let mut database = Database::open(&file, "pw").unwrap();
+
+        let never = |_: &Path, merged: &[PathBuf]| -> Result<(), String> {
+            panic!("nothing merged, so nothing is resolved: {merged:?}")
+        };
+        let changed =
+            merge_conflict_copies(&mut database, vec![other_password.clone()], never).unwrap();
+        assert!(!changed);
+        assert!(UNMERGEABLE.lock().unwrap().contains(&other_password));
+        // Skipped from now on, without opening it again.
+        assert!(!merge_conflict_copies(&mut database, vec![other_password], never).unwrap());
+    }
+
+    #[test]
+    fn a_conflict_copy_not_on_the_device_yet_waits_for_the_next_look() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, _) = database_with_conflict_copy(dir.path());
+        let missing = dir.path().join("not-downloaded.kdbx");
+        let mut database = Database::open(&file, "pw").unwrap();
+
+        let changed = merge_conflict_copies(&mut database, vec![missing.clone()], |_, merged| {
+            panic!("nothing merged, so nothing is resolved: {merged:?}")
+        })
+        .unwrap();
+        assert!(!changed);
+        assert!(!UNMERGEABLE.lock().unwrap().contains(&missing));
     }
 
     #[test]

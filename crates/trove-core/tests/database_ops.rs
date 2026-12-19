@@ -119,6 +119,106 @@ fn merge_source_credential_failures_are_clean() {
     ));
 }
 
+/// The UserName of every version of `title`, current first.
+fn user_names(v: &Database, title: &str) -> Vec<String> {
+    let id = v.find_by_title(title).unwrap();
+    v.entry_revisions(&id)
+        .unwrap()
+        .into_iter()
+        .map(|revision| {
+            revision
+                .fields
+                .into_iter()
+                .find(|field| field.name == "UserName")
+                .map(|field| field.value)
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+#[test]
+fn merge_copy_takes_the_edit_saved_elsewhere_and_keeps_both_versions() {
+    // iCloud keeps the phone's save as the file and the Mac's save, made
+    // offline, as a conflict copy of it.
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("vault.kdbx");
+    let conflict = dir.path().join("conflict-copy.kdbx");
+
+    let mut v = Database::create(&file, PW).unwrap();
+    let id = v.add_entry("mail").unwrap();
+    v.set_field(&id, "UserName", "before").unwrap();
+    v.save().unwrap();
+    drop(v);
+    std::fs::copy(&file, &conflict).unwrap();
+
+    let mut phone = Database::open(&file, PW).unwrap();
+    let id = phone.find_by_title("mail").unwrap();
+    phone.set_field(&id, "UserName", "phone").unwrap();
+    phone.add_entry("added-on-phone").unwrap();
+    phone.save().unwrap();
+
+    // Past KDBX's one-second time granularity, so the Mac's edit is later.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let mut mac = Database::open(&conflict, PW).unwrap();
+    let id = mac.find_by_title("mail").unwrap();
+    mac.set_field(&id, "UserName", "mac").unwrap();
+    mac.add_entry("added-on-mac").unwrap();
+    mac.save().unwrap();
+    drop(mac);
+
+    let summary = phone
+        .merge_copy(&conflict)
+        .expect("merge the conflict copy");
+    assert!(!summary.is_empty(), "{summary:?}");
+    assert!(summary.created >= 1 && summary.updated >= 1, "{summary:?}");
+
+    // Merged in memory only: the caller decides when to save.
+    let on_disk = Database::open(&file, PW).unwrap();
+    assert!(on_disk.find_by_title("added-on-mac").is_none());
+    drop(on_disk);
+
+    phone.save().unwrap();
+    drop(phone);
+    let v = Database::open(&file, PW).unwrap();
+    assert!(v.find_by_title("added-on-phone").is_some());
+    assert!(v.find_by_title("added-on-mac").is_some());
+    let names = user_names(&v, "mail");
+    assert_eq!(names.first().map(String::as_str), Some("mac"), "{names:?}");
+    assert!(
+        names.iter().any(|name| name == "phone"),
+        "the phone's edit stays in history: {names:?}"
+    );
+    assert!(names.iter().any(|name| name == "before"), "{names:?}");
+}
+
+#[test]
+fn merge_copy_refuses_what_is_not_this_database_and_changes_nothing() {
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("vault.kdbx");
+    let stranger = dir.path().join("stranger.kdbx");
+    let other_password = dir.path().join("other-password.kdbx");
+
+    let mut v = Database::create(&file, PW).unwrap();
+    v.add_entry("mine").unwrap();
+    v.save().unwrap();
+    let mut s = Database::create(&stranger, PW).unwrap();
+    s.add_entry("not-mine").unwrap();
+    s.save().unwrap();
+    Database::create(&other_password, "other-pw").unwrap();
+
+    assert!(matches!(v.merge_copy(&stranger), Err(Error::Kdbx(_))));
+    assert!(matches!(
+        v.merge_copy(&other_password),
+        Err(Error::BadPassword)
+    ));
+    assert!(matches!(
+        v.merge_copy(&dir.path().join("gone.kdbx")),
+        Err(Error::NotFound(_))
+    ));
+    let titles: Vec<String> = v.list_entries().iter().map(|e| e.display_path()).collect();
+    assert_eq!(titles, vec!["mine"]);
+}
+
 #[test]
 fn rekey_swaps_password_and_keyfile() {
     let dir = TempDir::new().unwrap();
