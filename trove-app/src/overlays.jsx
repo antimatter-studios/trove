@@ -223,9 +223,13 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, 
     return (
       <div className="unlock-desk embed">
         <div className="unlock-card">
-          <div className="ul-lock working"><Icon name="unlock" size={28} /></div>
-          {!hideTitle && <div className="ul-h">Unlocking {database.name}</div>}
-          <div className="ul-sub">Decrypting and handing your keys to the machine.</div>
+          <div className="ul-head">
+            <div className="ul-lock working"><Icon name="unlock" size={28} /></div>
+            <div className="ul-text">
+              {!hideTitle && <div className="ul-h">Unlocking {database.name}</div>}
+              <div className="ul-sub">Decrypting and handing your keys to the machine.</div>
+            </div>
+          </div>
           <UnlockProgress progress={progress} />
         </div>
       </div>
@@ -235,9 +239,13 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, 
   return (
     <div className="unlock-desk embed">
       <form className="unlock-card" onSubmit={submit}>
-        <div className="ul-lock"><Icon name="lock" size={28} /></div>
-        {!hideTitle && <div className="ul-h">Unlock {database.name}</div>}
-        <div className="ul-sub">Enter your master password to decrypt the database.</div>
+        <div className="ul-head">
+          <div className="ul-lock"><Icon name="lock" size={28} /></div>
+          <div className="ul-text">
+            {!hideTitle && <div className="ul-h">Unlock {database.name}</div>}
+            <div className="ul-sub">Enter your master password to decrypt the database.</div>
+          </div>
+        </div>
 
         <div className="database-chip">
           <div className="vc-ic"><Icon name="file" size={17} /></div>
@@ -251,37 +259,40 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, 
           <button type="button" className="vc-change" onClick={onChange}>Change</button>
         </div>
 
-        <div className="ul-field">
-          <input
-            ref={ref} type={show ? "text" : "password"} value={pw}
-            onChange={(e) => { setPw(e.target.value); setErr(false); }}
-            placeholder="Master password" autoComplete="off" spellCheck="false"
-          />
-          <button type="button" className="ul-reveal" onClick={() => setShow((s) => !s)} tabIndex={-1}>
-            <Icon name={show ? "eyeOff" : "eye"} size={17} />
-          </button>
-        </div>
-        <div className="ul-err">{err && (<><Icon name="x" size={13} /> {typeof err === "string" ? err : "Incorrect master password. Try again."}</>)}</div>
-
-        <button type="submit" className="ul-unlock">
-          <Icon name="unlock" size={17} /> Unlock
-        </button>
-
-        {bio.available && !bio.enrolled && (
-          <label className="ul-remember">
+        <div className="ul-entry">
+          <div className="ul-field">
             <input
-              type="checkbox" checked={remember}
-              onChange={(e) => setRemember(e.target.checked)}
+              ref={ref} type={show ? "text" : "password"} value={pw}
+              onChange={(e) => { setPw(e.target.value); setErr(false); }}
+              placeholder="Master password" autoComplete="off" spellCheck="false"
             />
-            <span><Icon name="fingerprint" size={14} /> Remember with {bioName}</span>
-          </label>
-        )}
+            <button type="button" className="ul-reveal" onClick={() => setShow((s) => !s)} tabIndex={-1}>
+              <Icon name={show ? "eyeOff" : "eye"} size={17} />
+            </button>
+          </div>
+          {err && <div className="ul-err"><Icon name="x" size={13} /> {typeof err === "string" ? err : "Incorrect master password. Try again."}</div>}
 
-        {bio.available && bio.enrolled && (
-          <button type="button" className="ul-touchid" onClick={touchId}>
-            <Icon name="fingerprint" size={17} /> Unlock with {bioName}
+          {bio.available && !bio.enrolled && (
+            <label className="ul-remember">
+              <input
+                type="checkbox" checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+              />
+              <span><Icon name="fingerprint" size={14} /> Remember with {bioName}</span>
+            </label>
+          )}
+        </div>
+
+        <div className="ul-actions">
+          <button type="submit" className="ul-unlock">
+            <Icon name="unlock" size={17} /> Unlock
           </button>
-        )}
+          {bio.available && bio.enrolled && (
+            <button type="button" className="ul-touchid" onClick={touchId}>
+              <Icon name="fingerprint" size={17} /> Unlock with {bioName}
+            </button>
+          )}
+        </div>
 
         <div className="ul-foot"><Icon name="shield" size={13} /> Local‑only · never leaves this device</div>
       </form>
@@ -365,7 +376,7 @@ function CommandPalette({ entries, onClose, onOpenEntry, actions }) {
               </div>
             );
           })}
-          {flat.length === 0 && <div style={{ padding: "26px 14px", textAlign: "center", color: "var(--text-faint)", fontSize: 13 }}>No matches for “{q}”.</div>}
+          {flat.length === 0 && <div className="pal-empty">No matches for “{q}”.</div>}
         </div>
         <div className="pal-foot">
           <span className="fh"><Icon name="updown" size={13} /> navigate</span>
@@ -459,20 +470,20 @@ function EntryForm({ entry, detail, group, onClose, onSave, onCreateFolder, onDe
             <h2>{editing ? "Edit entry" : itemType === "folder" ? "New folder" : "New entry"}</h2>
             <p>{editing ? entry.path : "Add an entry or an empty folder"}</p>
           </div>
-          <button className="icon-btn" style={{ marginLeft: "auto" }} onClick={onClose}><Icon name="x" size={18} /></button>
+          <button className="icon-btn" onClick={onClose}><Icon name="x" size={18} /></button>
         </div>
         <div className="modal-body">
           {!editing && (
-            <div className="pw-row" role="group" aria-label="Item type" style={{ marginBottom: 14 }}>
+            <div className="pw-row" role="group" aria-label="Item type">
               <button className={"btn-ghost" + (itemType === "entry" ? " active" : "")} onClick={() => { setItemType("entry"); setErr(""); }}>Entry</button>
               <button className={"btn-ghost" + (itemType === "folder" ? " active" : "")} onClick={() => { setItemType("folder"); setErr(""); }}>Folder</button>
             </div>
           )}
           {itemType === "folder" && !editing ? (
             <div className="fld">
-              <label>Folder path <span style={{ color: "var(--text-ghost)", fontWeight: 400 }}>— create an empty folder</span></label>
+              <label>Folder path <span className="fld-hint">— create an empty folder</span></label>
               <input ref={ref} className="inp mono" value={f.path} onChange={(e) => { set("path", e.target.value); setErr(""); }} placeholder={baseGroup(group) ? `name or subgroup/name (inside ${baseGroup(group)})` : "group/subgroup"} />
-              {f.path.trim() && <div style={{ marginTop: 4, fontSize: 12, color: "var(--text-ghost)", fontFamily: "var(--font-mono)" }}>→ {resolveEntryPath(f.path, group)}</div>}
+              {f.path.trim() && <div className="fld-note">→ {resolveEntryPath(f.path, group)}</div>}
               {err && <div className="att-err">{err}</div>}
             </div>
           ) : (
@@ -480,7 +491,7 @@ function EntryForm({ entry, detail, group, onClose, onSave, onCreateFolder, onDe
           <div className="fld">
             <label>
               Path{" "}
-              <span style={{ color: "var(--text-ghost)", fontWeight: 400 }}>
+              <span className="fld-hint">
                 {baseGroup(group)
                   ? `— inside ${baseGroup(group)}, or /absolute`
                   : "— group/subgroup/name"}
@@ -488,7 +499,7 @@ function EntryForm({ entry, detail, group, onClose, onSave, onCreateFolder, onDe
             </label>
             <input ref={ref} className="inp mono" value={f.path} onChange={(e) => set("path", e.target.value)} placeholder={baseGroup(group) ? `name, or subfolder/name (inside ${baseGroup(group)})` : "group/subgroup/name"} />
             {f.path.trim() !== "" && (
-              <div style={{ marginTop: 4, fontSize: 12, color: "var(--text-ghost)", fontFamily: "var(--font-mono)" }}>
+              <div className="fld-note">
                 → {resolveEntryPath(f.path, group)}
               </div>
             )}
@@ -520,15 +531,14 @@ function EntryForm({ entry, detail, group, onClose, onSave, onCreateFolder, onDe
           <div className="fld">
             <label>
               Attributes{" "}
-              <span style={{ color: "var(--text-ghost)", fontWeight: 400 }}>
+              <span className="fld-hint">
                 — extra named values, e.g. git.token
               </span>
             </label>
             {f.fields.map((kv, i) => (
-              <div className="pw-row" key={i} style={{ marginBottom: 6 }}>
+              <div className="pw-row attr-row" key={i}>
                 <input
-                  className="inp mono"
-                  style={{ flex: "0 0 38%" }}
+                  className="inp mono attr-name"
                   value={kv.k}
                   onChange={(e) => setField(i, "k", e.target.value)}
                   placeholder="name"
@@ -546,7 +556,7 @@ function EntryForm({ entry, detail, group, onClose, onSave, onCreateFolder, onDe
                 </button>
               </div>
             ))}
-            <button className="btn-ghost" style={{ marginTop: 2 }} onClick={addField}>
+            <button className="btn-ghost" onClick={addField}>
               <Icon name="plus" size={14} />
               Add attribute
             </button>
@@ -651,7 +661,7 @@ function TotpImportModal({ entry, onClose, onSave }) {
     <div className="scrim center" onMouseDown={onClose}>
       <form
         role="dialog" aria-modal="true" aria-label="Add 2FA"
-        className="modal" style={{ width: "min(520px, 94%)" }}
+        className="modal w520"
         onMouseDown={(e) => e.stopPropagation()}
         onSubmit={checkUri}
       >
@@ -661,7 +671,7 @@ function TotpImportModal({ entry, onClose, onSave }) {
             <h2>Add 2FA</h2>
             <p>Paste an otpauth:// URI or scan a QR image for {title}</p>
           </div>
-          <button type="button" className="icon-btn" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
             <Icon name="x" size={18} />
           </button>
         </div>
@@ -808,18 +818,18 @@ function EditFolderModal({ group, entries, onClose, onSave, onDelete, databaseId
   const askDelete = () => (doomed.length === 0 ? remove() : setConfirming(true));
   return (
     <div className="scrim center" onMouseDown={onClose}>
-      <div className="modal" style={{ width: "min(480px, 94%)" }} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="modal w480" onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
           {confirming
-            ? <div className="mh-badge" style={{ background: "var(--red-dim)", borderColor: "var(--red-dim)", color: "var(--red)" }}><Icon name="trash" size={18} /></div>
+            ? <div className="mh-badge danger"><Icon name="trash" size={18} /></div>
             : <div className="mh-badge"><Icon name="folder" size={19} /></div>}
           <div><h2>{confirming ? "Delete folder?" : "Edit Folder"}</h2><p>{label}</p></div>
-          <button className="icon-btn" style={{ marginLeft: "auto" }} onClick={onClose}><Icon name="x" size={18} /></button>
+          <button className="icon-btn" onClick={onClose}><Icon name="x" size={18} /></button>
         </div>
         {confirming ? (
           <div className="modal-body">
-            <div style={{ fontSize: 13.5, color: "var(--text-dim)", lineHeight: 1.6 }}>
-              This deletes <strong style={{ color: "var(--text)" }}>{doomed.length} {doomed.length === 1 ? "entry" : "entries"}</strong> in
+            <div className="modal-text">
+              This deletes <strong>{doomed.length} {doomed.length === 1 ? "entry" : "entries"}</strong> in
               this folder and its subfolders. {inBin ? "They are already in the recycle bin, so this is permanent." : "They move to the recycle bin."}
             </div>
             <div className="folder-doomed">
@@ -858,13 +868,13 @@ function EditFolderModal({ group, entries, onClose, onSave, onDelete, databaseId
 function ConfirmDelete({ entry, onCancel, onConfirm }) {
   return (
     <div className="scrim center" onMouseDown={onCancel}>
-      <div className="modal" style={{ width: "min(420px, 94%)" }} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="modal w420" onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <div className="mh-badge" style={{ background: "var(--red-dim)", borderColor: "var(--red-dim)", color: "var(--red)" }}><Icon name="trash" size={18} /></div>
+          <div className="mh-badge danger"><Icon name="trash" size={18} /></div>
           <div><h2>Delete entry?</h2><p>This moves it to the recycle bin.</p></div>
         </div>
-        <div className="modal-body"><div style={{ fontSize: 13.5, color: "var(--text-dim)", lineHeight: 1.6 }}>
-          <span style={{ fontFamily: "var(--font-mono)", color: "var(--text)" }}>{entry.path}</span> will be removed from the database. You can restore it later from the recycle bin.
+        <div className="modal-body"><div className="modal-text">
+          <span className="mono">{entry.path}</span> will be removed from the database. You can restore it later from the recycle bin.
         </div></div>
         <div className="modal-foot"><div className="grow" />
           <button className="btn-ghost" onClick={onCancel}>Cancel</button>
@@ -899,7 +909,7 @@ function HelpModal({ onClose }) {
         <div className="modal-head">
           <div className="mh-badge"><Icon name="command" size={18} /></div>
           <div><h2>Keyboard shortcuts</h2><p>Trove is built to run without the mouse.</p></div>
-          <button className="icon-btn" style={{ marginLeft: "auto" }} onClick={onClose}><Icon name="x" size={18} /></button>
+          <button className="icon-btn" onClick={onClose}><Icon name="x" size={18} /></button>
         </div>
         <div className="modal-body">
           <div className="help-grid">
@@ -945,14 +955,14 @@ function NewDatabaseModal({ path, onCreate, onClose }) {
 
   return (
     <div className="scrim center" onMouseDown={onClose}>
-      <div className="modal" style={{ width: "min(460px, 94%)" }} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="modal w460" onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div className="mh-badge"><Icon name="plus" size={18} /></div>
           <div><h2>New database</h2><p>{file}</p></div>
-          <button className="icon-btn" style={{ marginLeft: "auto" }} onClick={onClose}><Icon name="x" size={18} /></button>
+          <button className="icon-btn" onClick={onClose}><Icon name="x" size={18} /></button>
         </div>
         <form onSubmit={submit}>
-          <div className="modal-body" style={{ gap: 12 }}>
+          <div className="modal-body">
             <div className="fld">
               <label>Master password</label>
               <input ref={ref} className="inp mono" type={show ? "text" : "password"} value={pw}
@@ -965,11 +975,11 @@ function NewDatabaseModal({ path, onCreate, onClose }) {
                      autoComplete="new-password"
                      onChange={(e) => { setConfirm(e.target.value); setErr(""); }} />
             </div>
-            <label className="set-row">
+            <label className="check-row">
               <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
-              <span><b>Show passwords</b></span>
+              <span>Show passwords</span>
             </label>
-            <p style={{ fontSize: 12.5, color: err ? "var(--red)" : "var(--text-dim)", lineHeight: 1.6, margin: 0 }}>
+            <p className={"modal-text" + (err ? " is-error" : "")}>
               {err || "There is no way to recover this password. Store it somewhere you won't lose it."}
             </p>
           </div>
@@ -1017,17 +1027,17 @@ function SettingsModal({ settings, onChange, onClose, theme = "dark", onTheme })
   const agent = settings.systemAgent;
   return (
     <div className="scrim center" onMouseDown={onClose}>
-      <div className="modal" style={{ width: "min(560px, 94%)" }} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="modal w560" onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div className="mh-badge"><Icon name="gear" size={18} /></div>
           <div><h2>Settings</h2><p>What unlocking a database does to the rest of your machine.</p></div>
-          <button className="icon-btn" style={{ marginLeft: "auto" }} onClick={onClose}><Icon name="x" size={18} /></button>
+          <button className="icon-btn" onClick={onClose}><Icon name="x" size={18} /></button>
         </div>
 
         <div className="modal-body">
           {/* The one rule worth stating outright, because two different locks
               with two different scopes is exactly what confused this before. */}
-          <p className="set-note" style={{ margin: "0 2px 4px" }}>
+          <p className="set-note">
             <b>App lock</b> locks this window and forgets the decrypted database.
             Your data stays where it is. <b>Data lock</b> is the padlock button:
             it removes the keys from the system agent and dematerializes the
@@ -1060,7 +1070,7 @@ function SettingsModal({ settings, onChange, onClose, theme = "dark", onTheme })
             <SetRow
               title="Theme"
               desc="Choose the light or dark appearance. On phones this lives here rather than in the header.">
-              <div className="seg" style={{ marginTop: 0 }} role="group" aria-label="Theme">
+              <div className="seg" role="group" aria-label="Theme">
                 <button type="button" className={theme === "dark" ? "on" : ""} aria-pressed={theme === "dark"} onClick={() => onTheme && onTheme("dark")}><Icon name="moon" size={15} />Dark</button>
                 <button type="button" className={theme === "light" ? "on" : ""} aria-pressed={theme === "light"} onClick={() => onTheme && onTheme("light")}><Icon name="sun" size={15} />Light</button>
               </div>
@@ -1112,11 +1122,11 @@ function ClipboardToast({ data, onClear }) {
         <svg width="30" height="30">
           <circle cx="15" cy="15" r={r} fill="none" stroke="var(--bg-3)" strokeWidth="2.5" />
           <circle cx="15" cy="15" r={r} fill="none" stroke="var(--teal)" strokeWidth="2.5" strokeLinecap="round"
-            strokeDasharray={circ} strokeDashoffset={circ * (1 - pct / 100)} style={{ transition: "stroke-dashoffset 1s linear" }} />
+            strokeDasharray={circ} strokeDashoffset={circ * (1 - pct / 100)} className="ring-fill" />
         </svg>
         <span className="rt">{data.left}</span>
       </div>
-      <div style={{ flex: 1 }}>
+      <div className="toast-text">
         <div className="tmsg">{data.label} copied</div>
         <div className="tsub">Clipboard clears in {data.left}s</div>
       </div>
@@ -1146,8 +1156,8 @@ function ThemeMenu({ theme, accent, onTheme, onAccent, onClose }) {
   return (
     <React.Fragment>
       <div className="pop-scrim" onMouseDown={onClose} />
-      <div className="popover" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="pop-title"><Icon name="droplet" size={16} style={{ color: "var(--accent-strong)" }} />Appearance</div>
+      <div className="popover theme-menu" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="pop-title"><Icon name="droplet" size={16} />Appearance</div>
         <div className="seg">
           <button className={theme === "dark" ? "on" : ""} onClick={() => onTheme("dark")}><Icon name="moon" size={15} />Dark</button>
           <button className={theme === "light" ? "on" : ""} onClick={() => onTheme("light")}><Icon name="sun" size={15} />Light</button>
@@ -1206,11 +1216,11 @@ function DatabaseMetadataModal({ databaseId, databaseName, onClose, onSaved }) {
 
   return (
     <div className="scrim center" onMouseDown={onClose}>
-      <form className="modal" style={{ width: "min(560px, 94%)" }} onMouseDown={(event) => event.stopPropagation()} onSubmit={saveMetadata}>
+      <form className="modal w560" onMouseDown={(event) => event.stopPropagation()} onSubmit={saveMetadata}>
         <div className="modal-head">
           <div className="mh-badge"><Icon name="gear" size={18} /></div>
           <div><h2>Database metadata</h2><p>{databaseName}</p></div>
-          <button type="button" className="icon-btn" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
         </div>
         {!metadata ? (
           <div className="modal-body">{error || "Loading metadata…"}</div>
@@ -1300,7 +1310,7 @@ function DatabaseSwitcher({ databases, activeId, onSwitch, onSave, onRemove, onO
     <React.Fragment>
       <div className="pop-scrim" onMouseDown={onClose} />
       <div className="popover vsw" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="pop-sec" style={{ marginTop: 2 }}>Open databases</div>
+        <div className="pop-sec">Open databases</div>
         {error && <p role="alert" className="database-action-error">{error}</p>}
         {linkedGroups.map((group) => (
           <section className="database-link-group" key={group.uuid}>
@@ -1321,12 +1331,12 @@ function DatabaseSwitcher({ databases, activeId, onSwitch, onSave, onRemove, onO
         <div className="pop-div" />
         <button className="vrow" disabled={!!pending} onClick={() => { onClose(); onOpenNew(); }}>
           <span className="vdot add"><Icon name="folder" size={13} /></span>
-          <div style={{ flex: 1 }}><div className="vrn" style={{ fontWeight: 500 }}>Open database…</div></div>
+          <span className="vrow-action">Open database…</span>
           <span className="kbd">⌘O</span>
         </button>
         <button className="vrow" disabled={!!pending} onClick={() => { onClose(); onNewDatabase(); }}>
           <span className="vdot add"><Icon name="plus" size={13} /></span>
-          <div style={{ flex: 1 }}><div className="vrn" style={{ fontWeight: 500 }}>New database…</div></div>
+          <span className="vrow-action">New database…</span>
         </button>
       </div>
     </React.Fragment>

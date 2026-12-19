@@ -101,7 +101,7 @@ export function RevisionComparison({ database, otherDatabase = database, entryId
 export function EntryHistoryModal({ database, entry, onClose, onSaved }) {
   return <div className="scrim center" onMouseDown={onClose}>
     <div role="dialog" aria-modal="true" aria-label="Entry history" className="modal revision-modal" onMouseDown={(event) => event.stopPropagation()}>
-      <div className="modal-head"><Icon name="clock" size={20} /><div><h2>Entry history</h2><p>{entry.title}</p></div><button className="icon-btn" aria-label="Close history" onClick={onClose}><Icon name="x" size={18} /></button></div>
+      <div className="modal-head"><div className="mh-badge"><Icon name="clock" size={18} /></div><div><h2>Entry history</h2><p>{entry.title}</p></div><button className="icon-btn" aria-label="Close history" onClick={onClose}><Icon name="x" size={18} /></button></div>
       <RevisionComparison database={database} entryId={entry.id} onSaved={onSaved} />
     </div>
   </div>;

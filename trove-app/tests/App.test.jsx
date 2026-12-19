@@ -388,7 +388,7 @@ describe('real unlock flow', () => {
     await waitFor(() => expect(api.biometricUnlock).toHaveBeenCalledWith('v1'));
     // Still locked, still asking for a password, and nothing red.
     await waitFor(() => expect(c.querySelector('.unlock-card .ul-field input')).toBeTruthy());
-    expect(c.querySelector('.ul-err').textContent.trim()).toBe('');
+    expect(c.querySelector('.ul-err')).toBeNull();
     expect(c.querySelector('.body .pane.list')).toBeFalsy();
   });
 
@@ -448,7 +448,7 @@ describe('real unlock flow', () => {
     await openDatabaseFromHome(c, 'Personal');
     await waitFor(() => expect(api.biometricUnlock).toHaveBeenCalledWith('v1'), UNLOCK_WAIT);
     await waitFor(() => expect(c.querySelector('.unlock-card .ul-field input')).toBeTruthy());
-    expect(c.querySelector('.ul-err').textContent.trim()).toBe('');
+    expect(c.querySelector('.ul-err')).toBeNull();
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
     expect(api.biometricUnlock).toHaveBeenCalledTimes(1);
   });

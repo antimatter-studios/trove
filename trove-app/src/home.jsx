@@ -55,58 +55,60 @@ function Home({ databases, onOpenDatabase, onUnlockDatabase, onOpenTotp, onOpenE
           </button>
         </section>
 
-        <div className="home-section-head">
-          <div>
-            <div className="home-sec-label">Databases</div>
-            {databases.length > 0 && (
-              <div className="home-sec-sub">{databases.length} registered</div>
-            )}
+        <section className="home-dbs" aria-label="Databases">
+          <div className="home-section-head">
+            <div>
+              <div className="home-sec-label">Databases</div>
+              {databases.length > 0 && (
+                <div className="home-sec-sub">{databases.length} registered</div>
+              )}
+            </div>
           </div>
-        </div>
 
-        {databases.length === 0 ? (
-          <div className="home-empty">
-            <div className="eglyph"><Icon name="db" size={26} /></div>
-            <h3>No databases yet</h3>
-            <p>Open an existing KeePass <span className="mono">.kdbx</span> file, or create a new one.</p>
-          </div>
-        ) : (
-          <div className="home-databases">
-            {databases.map((db) => {
-              const locked = !!db.locked;
-              return (
-                <div key={db.id} className={"home-db-card" + (locked ? " is-locked" : " is-unlocked")} data-database-id={db.id}>
-                  <div className={"home-db-icon" + (db.readOnly ? " read-only" : "")}>
-                    <Icon name={locked ? "lock" : "unlock"} size={19} />
+          {databases.length === 0 ? (
+            <div className="home-empty">
+              <div className="eglyph"><Icon name="db" size={26} /></div>
+              <h3>No databases yet</h3>
+              <p>Open an existing KeePass <span className="mono">.kdbx</span> file, or create a new one.</p>
+            </div>
+          ) : (
+            <div className="home-databases">
+              {databases.map((db) => {
+                const locked = !!db.locked;
+                return (
+                  <div key={db.id} className={"home-db-card" + (locked ? " is-locked" : " is-unlocked")} data-database-id={db.id}>
+                    <div className={"home-db-icon" + (db.readOnly ? " read-only" : "")}>
+                      <Icon name={locked ? "lock" : "unlock"} size={19} />
+                    </div>
+                    <div className="home-db-meta">
+                      <div className="home-db-name">{db.name}</div>
+                      <div className="home-db-path" title={db.path || db.file}>{db.path || db.file}</div>
+                    </div>
+                    <span className={"home-db-state" + (db.readOnly ? " read-only" : locked ? " locked" : " unlocked")}>
+                      {db.readOnly ? "Read only" : locked ? "Locked" : "Unlocked"}
+                    </span>
+                    <button
+                      className={"btn-" + (locked ? "accent" : "ghost") + " home-db-action"}
+                      onClick={() => (locked ? onUnlockDatabase(db) : onOpenDatabase(db))}
+                      title={locked ? (db.readOnly ? "Read only — unlock to view" : "Unlock this database") : "Open this database"}
+                    >
+                      <Icon name={locked ? "unlock" : "folder"} size={14} /> {locked ? "Unlock" : "Open"}
+                    </button>
                   </div>
-                  <div className="home-db-meta">
-                    <div className="home-db-name">{db.name}</div>
-                    <div className="home-db-path" title={db.path || db.file}>{db.path || db.file}</div>
-                  </div>
-                  <span className={"home-db-state" + (db.readOnly ? " read-only" : locked ? " locked" : " unlocked")}>
-                    {db.readOnly ? "Read only" : locked ? "Locked" : "Unlocked"}
-                  </span>
-                  <button
-                    className={"btn-" + (locked ? "accent" : "ghost") + " home-db-action"}
-                    onClick={() => (locked ? onUnlockDatabase(db) : onOpenDatabase(db))}
-                    title={locked ? (db.readOnly ? "Read only — unlock to view" : "Unlock this database") : "Open this database"}
-                  >
-                    <Icon name={locked ? "unlock" : "folder"} size={14} /> {locked ? "Unlock" : "Open"}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                );
+              })}
+            </div>
+          )}
 
-        <div className="home-bottom-actions">
-          <button className="btn-ghost home-new" onClick={onNewDatabase}>
-            <Icon name="plus" size={15} /> New database
-          </button>
-          <button className="btn-primary home-open" onClick={onOpenDatabasePicker}>
-            <Icon name="file" size={15} /> Open database
-          </button>
-        </div>
+          <div className="home-bottom-actions">
+            <button className="btn-ghost home-new" onClick={onNewDatabase}>
+              <Icon name="plus" size={15} /> New database
+            </button>
+            <button className="btn-primary home-open" onClick={onOpenDatabasePicker}>
+              <Icon name="file" size={15} /> Open database
+            </button>
+          </div>
+        </section>
       </div>
     </div>
   );
@@ -181,7 +183,7 @@ function TwoFactorList({ databases, onOpenEntry, onUnlockDatabase, onCopy, copie
       <div className="totp-scroll">
         <div className={"totp-head" + (mobile ? " mobile-compact" : "")}>
           <div className="home-badge"><Icon name="shield" size={24} /></div>
-          <div>
+          <div className="page-head-text">
             {!mobile && <h2>Two-Factor Authentication</h2>}
             <p>Live one-time codes from your unlocked databases. Codes refresh automatically.</p>
           </div>
@@ -261,7 +263,7 @@ function OpenDatabasePane({ databases, mobile, onOpen, onBrowse, onNewDatabase }
       <div className="totp-scroll">
         <div className={"totp-head" + (mobile ? " mobile-compact" : "")}>
           <div className="home-badge"><Icon name="file" size={24} /></div>
-          <div>
+          <div className="page-head-text">
             {!mobile && <h2>Open database</h2>}
             <p>Choose a KeePass <span className="mono">.kdbx</span> file. Trove opens it where it is, on this device or in a synced folder, and keeps it in your list.</p>
           </div>
