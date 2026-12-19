@@ -1,5 +1,6 @@
 mod biometric;
 mod commands;
+mod ios_files;
 
 use commands::{AppState, DatabaseState};
 #[cfg(any(target_os = "ios", target_os = "macos"))]
@@ -20,6 +21,9 @@ pub fn run() {
             // Before anything reads settings or the database list: the bundle
             // identifier changed, and macOS keys the config directory by it.
             commands::migrate_legacy_config(app.handle());
+            // iPhone: saves to a database opened in place go through iOS's file
+            // coordinator, since Trove may write the file but not its folder.
+            ios_files::install_replacer();
 
             // System tray: the Trove icon in the menu bar / system tray, with a
             // small menu. Additive — it does not change the window's close

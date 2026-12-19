@@ -687,7 +687,11 @@ function App() {
   const browseDatabase = async () => {
     let picked;
     try {
-      picked = await open({ multiple: false, directory: false, filters: [{ name: "KeePass database", extensions: ["kdbx"] }] });
+      // iPhone: "scoped" keeps the file where it is (iCloud Drive, a file
+      // provider) instead of a temporary copy iOS deletes; the backend keeps a
+      // bookmark so it finds the file again after a relaunch or an update.
+      // Desktop dialogs ignore it.
+      picked = await open({ multiple: false, directory: false, fileAccessMode: "scoped", filters: [{ name: "KeePass database", extensions: ["kdbx"] }] });
     } catch (e) { return; }
     if (!picked) return;
     const path = Array.isArray(picked) ? picked[0] : picked;

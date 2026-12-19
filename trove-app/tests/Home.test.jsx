@@ -54,6 +54,7 @@ vi.mock('../src/api.js', () => ({
 }));
 
 import * as api from '../src/api.js';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import App from '../src/App.jsx';
 
 const ENTRY = {
@@ -137,6 +138,19 @@ describe('Home landing view', () => {
     fireEvent.click(card.querySelector('.home-db-action'));
     await waitFor(() => expect(container.querySelector('.unlock-card .ul-field input')).toBeTruthy());
     expect(container.querySelector('.win-database-name')).toHaveTextContent('personal.kdbx');
+  });
+
+  it('asks the picker for the original file, not a temporary copy, when browsing for a database', async () => {
+    // On iPhone a copy lives in a folder iOS clears, so opened databases
+    // vanished after every update; "scoped" keeps the file where it is.
+    api.listDatabases.mockResolvedValue([LOCKED]);
+    openDialog.mockResolvedValue(null);
+    const { container } = render(<App />);
+    await waitFor(() => expect(container.querySelector('.home-open')).toBeTruthy());
+    fireEvent.click(container.querySelector('.home-open'));
+    fireEvent.click(await screen.findByRole('button', { name: /Browse/ }));
+    await waitFor(() => expect(openDialog).toHaveBeenCalledTimes(1));
+    expect(openDialog).toHaveBeenCalledWith(expect.objectContaining({ fileAccessMode: 'scoped', multiple: false }));
   });
 });
 

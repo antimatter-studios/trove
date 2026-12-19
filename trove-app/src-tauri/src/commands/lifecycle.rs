@@ -63,6 +63,8 @@ pub async fn remove_database(app: AppHandle, id: String) -> Result<(), String> {
         remove_registered_database(&state, &id, &recents_path(app)?)
     })
     .await?;
+    // iOS: Trove no longer needs the file it opened in place.
+    crate::ios_files::end_access(&removed.path);
     undo_side_effects(removed.exported_keys, removed.materialized).await;
     Ok(())
 }
@@ -99,6 +101,7 @@ mod tests {
             path: path.to_string_lossy().into_owned(),
             name: "database".to_string(),
             trove_uuid: None,
+            bookmark: None,
         }];
         std::fs::write(&recents_path, serde_json::to_vec(&recents).expect("JSON"))
             .expect("persist registration");
@@ -141,6 +144,7 @@ mod tests {
             path: other_path.to_string_lossy().into_owned(),
             name: "other".to_string(),
             trove_uuid: Some("linked".to_string()),
+            bookmark: None,
         });
         std::fs::write(&recents_path, serde_json::to_vec(&recents).expect("JSON"))
             .expect("persist other registration");

@@ -78,7 +78,9 @@ targets:
                 - kdbx
               public.mime-type:
                 - application/x-keepass2
-        LSSupportsOpeningDocumentsInPlace: false
+        # A .kdbx opened from the Files app stays where it is: Trove edits the
+        # original and keeps a bookmark to it (src/ios_files.rs).
+        LSSupportsOpeningDocumentsInPlace: true
     entitlements:
       path: trove-app_iOS/trove-app_iOS.entitlements
     scheme:

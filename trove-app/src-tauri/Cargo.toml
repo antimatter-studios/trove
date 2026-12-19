@@ -103,10 +103,25 @@ security-framework = "3"
 # data-protection keychain with biometry access control for the stored password.
 # The keychain operation itself shows the system prompt, so no extra
 # entitlement or provisioning profile is needed for the app's own keychain.
+#
+# Databases opened in place (iCloud Drive, file providers): security-scoped
+# bookmarks (NSURL, NSData), coordinated reads and replacing writes
+# (NSFileCoordinator, NSFileManager, NSPathUtilities, block2). See ios_files.rs.
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2-local-authentication = { version = "0.3", features = ["LAContext", "LAError"] }
-objc2-foundation = { version = "0.3", features = ["NSString", "NSError"] }
+objc2-foundation = { version = "0.3", features = [
+    "NSString",
+    "NSError",
+    "NSURL",
+    "NSData",
+    "NSArray",
+    "NSFileCoordinator",
+    "NSFileManager",
+    "NSPathUtilities",
+    "block2",
+] }
 objc2 = "0.6"
+block2 = "0.6"
 core-foundation = "0.10"
 core-foundation-sys = "0.8"
 security-framework-sys = "2.17"
