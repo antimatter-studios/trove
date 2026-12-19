@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.32.8
+Open database is a page in the main window, like Home and 2FA, instead of a popup: choose a file or create a new database from under the title, then pick from the databases opened before. The empty gap the popup left on the phone is gone.
+
 ### v0.32.7
 The iPhone app opens a database where it is, in iCloud Drive or another file provider, and keeps a bookmark to it, so the Databases list survives app updates, moves and renames; Face ID enrolment survives updates too. Reads and saves go through the iOS file coordinator so the latest copy is merged, and conflict versions iCloud keeps when two devices save offline are merged in, with the other device's edit kept in history.
 
@@ -453,6 +456,3 @@ The iPhone app's Home page is streamlined to the Two-Factor Authentication card,
 
 ### v0.31.1
 The iOS XcodeGen spec names the `AppIcon` asset catalog so regenerating the project keeps Trove's app icon, and the release pipeline applies the committed App Store Connect configuration after each TestFlight upload; app behaviour is unchanged from v0.31.0.
-
-### v0.31.0
-Trove opens on a Home page listing your databases and their lock state, with quick actions and a Two-Factor Authentication view that lists TOTP codes grouped by database, with live codes, countdowns and sensitive copy. The desktop keeps its three-pane layout, while the iPhone app gains a persistent header with Home, 2FA, Databases, Open database and Settings actions.

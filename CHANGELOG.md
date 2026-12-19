@@ -4,6 +4,16 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.8 — 2026-12-19
+
+**Open database is a page in the main window instead of a popup.** It sits
+where Home and 2FA do: a header, then "Choose file…" (on the phone "Choose
+from Files…") and "New database" under the title, then the databases opened
+before, each with Unlock or Open. There is no footer bar, so the empty gap
+the popup left on the phone is gone. Home's Open database button, Cmd+O, the
+command palette and the database switcher open it; Esc, Home and the phone's
+back bar leave it. (#544)
+
 ## v0.32.7 — 2026-12-19
 
 **The iPhone app keeps its databases across updates and takes in iCloud
