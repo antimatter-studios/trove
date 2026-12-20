@@ -1,6 +1,6 @@
 [package]
 name = "trove-app"
-version = "0.32.9"
+version = "0.32.10"
 description = "Trove — a desktop database manager"
 authors = ["Chris Thomas"]
 license = "MIT"

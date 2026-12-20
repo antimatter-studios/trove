@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.32.10
+The Two-Factor Authentication page can add codes directly: scan a QR image or paste an `otpauth://` URI, preview it, and store it as a normal KDBX entry with its protected `otp` URI, issuer title and account username in a default 2FA folder or a custom folder for that code alone. The default folder can be changed; moving it within a database moves the standalone 2FA entries from the old default folder into a new folder, while codes in custom folders or other databases stay put and still appear in the 2FA list.
+
 ### v0.32.9
 The unlock page fills the phone screen instead of sitting in a bordered card: the Unlock and Face ID buttons span the full width, "Remember with Face ID" sits above them, and no empty gap is left above the button when there is no error. Spacing on every page now comes from the page's own layout rather than from neighbouring elements, so pages no longer show stray gaps when an optional section is missing.
 
@@ -453,6 +456,3 @@ On the iPhone, Home shows a Two-Factor Authentication section with the first thr
 
 ### v0.32.1
 Removing the last database from Home no longer opens the Open database modal automatically; the Home empty state stays until you open or create one. Otherwise unchanged from v0.32.0.
-
-### v0.32.0
-The iPhone app's Home page is streamlined to the Two-Factor Authentication card, your database list with Unlock/Open actions, and New database/Open database buttons, with the build version at the top right and a larger Trove icon and title in the persistent header. Mobile pages carry their own titles and no longer overflow horizontally. Every CI and release job now runs on Linux through the runner gate, cross-building the macOS CLI and universal desktop app on Linux and dropping the native Windows release zip.
