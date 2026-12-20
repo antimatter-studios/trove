@@ -4,6 +4,19 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.9 — 2026-12-20
+
+**The unlock page fills the phone screen, and spacing comes from each page's
+layout.** On the phone, the unlock page no longer sits in a bordered, padded
+card inside the page: Unlock and Face ID span the full width, "Remember with
+Face ID" sits with the password field above them, and an empty error line no
+longer leaves a gap above the button. Across Home, 2FA, Open database, entry
+detail, attachments, dialogs, popovers and history, spacing is set by each
+container's gap instead of margins that assume a neighbour exists, so a missing
+optional section no longer leaves a stray gap. About 40 inline styles moved
+into the stylesheet, and the entry form's attribute row no longer overflows.
+(#546)
+
 ## v0.32.8 — 2026-12-19
 
 **Open database is a page in the main window instead of a popup.** It sits

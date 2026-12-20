@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.32.9
+The unlock page fills the phone screen instead of sitting in a bordered card: the Unlock and Face ID buttons span the full width, "Remember with Face ID" sits above them, and no empty gap is left above the button when there is no error. Spacing on every page now comes from the page's own layout rather than from neighbouring elements, so pages no longer show stray gaps when an optional section is missing.
+
 ### v0.32.8
 Open database is a page in the main window, like Home and 2FA, instead of a popup: choose a file or create a new database from under the title, then pick from the databases opened before. The empty gap the popup left on the phone is gone.
 
@@ -453,6 +456,3 @@ Removing the last database from Home no longer opens the Open database modal aut
 
 ### v0.32.0
 The iPhone app's Home page is streamlined to the Two-Factor Authentication card, your database list with Unlock/Open actions, and New database/Open database buttons, with the build version at the top right and a larger Trove icon and title in the persistent header. Mobile pages carry their own titles and no longer overflow horizontally. Every CI and release job now runs on Linux through the runner gate, cross-building the macOS CLI and universal desktop app on Linux and dropping the native Windows release zip.
-
-### v0.31.1
-The iOS XcodeGen spec names the `AppIcon` asset catalog so regenerating the project keeps Trove's app icon, and the release pipeline applies the committed App Store Connect configuration after each TestFlight upload; app behaviour is unchanged from v0.31.0.
