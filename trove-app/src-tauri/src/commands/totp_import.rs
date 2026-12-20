@@ -8,7 +8,10 @@ use tauri::AppHandle;
 use trove_core::{totp_uri_parameters, Database, EntryId};
 use url::Url;
 
-use super::on_database_write;
+use super::{
+    build_entry_dtos, build_group_dtos, load_settings, on_database_write, save_settings, SaveResult,
+    TotpLocation,
+};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -146,6 +149,173 @@ pub async fn set_entry_totp(
     .await
 }
 
+/// A folder path must name a real group, not the root. Slashes separate nested
+/// folders; empty segments are rejected rather than quietly ignored.
+fn normalize_group_path(group: &str) -> Result<String, String> {
+    let group = group.trim().trim_matches('/');
+    if group.is_empty() {
+        return Err("Choose a folder name for the code".into());
+    }
+    if group.split('/').any(|segment| segment.trim().is_empty()) {
+        return Err("The folder path cannot contain an empty segment".into());
+    }
+    Ok(group.to_string())
+}
+
+/// Standalone 2FA entries use the service name as their title, with the account
+/// as the username so it still reads as a credential in other KDBX viewers.
+fn totp_entry_title(issuer: Option<&str>, account: &str) -> String {
+    let raw = issuer
+        .map(str::trim)
+        .filter(|issuer| !issuer.is_empty())
+        .unwrap_or(account)
+        .trim();
+    let title = raw.replace('/', "-");
+    if title.is_empty() {
+        "One-time code".into()
+    } else {
+        title
+    }
+}
+
+/// Create a normal KDBX entry for a scanned TOTP URI. The protected `otp`
+/// field holds the full URI (the KeePassXC/Trove format); Title and UserName
+/// give the entry a readable identity in lists and in other clients.
+fn apply_add_totp_entry(database: &mut Database, group: &str, uri: &str) -> Result<EntryId, String> {
+    let (preview, stored_uri) = parse_import(uri)?;
+    let group = normalize_group_path(group)?;
+    let title = totp_entry_title(preview.issuer.as_deref(), &preview.account_label);
+    let path = format!("{group}/{title}");
+    let eid = database.add_entry(&path).map_err(|e| e.to_string())?;
+    database
+        .set_field(&eid, "Title", &title)
+        .map_err(|e| e.to_string())?;
+    if !preview.account_label.trim().is_empty() {
+        database
+            .set_field(&eid, "UserName", preview.account_label.trim())
+            .map_err(|e| e.to_string())?;
+    }
+    database
+        .set_field(&eid, "_TroveType", "totp")
+        .map_err(|e| e.to_string())?;
+    database
+        .set_totp_uri(&eid, &stored_uri)
+        .map_err(|e| e.to_string())?;
+    Ok(eid)
+}
+
+#[tauri::command]
+pub async fn add_totp_entry(
+    app: AppHandle,
+    id: String,
+    group: String,
+    uri: String,
+) -> Result<SaveResult, String> {
+    on_database_write(app, id, move |database| {
+        let eid = apply_add_totp_entry(database, &group, &uri)?;
+        Ok(SaveResult {
+            entries: build_entry_dtos(database),
+            groups: build_group_dtos(database),
+            id: eid.as_str().to_string(),
+        })
+    })
+    .await
+}
+
+/// Move every standalone `totp` entry filed directly in `old_group` to
+/// `new_group`, which must not exist yet. Returns how many entries moved.
+fn apply_totp_location_move(
+    database: &mut Database,
+    old_group: &str,
+    new_group: &str,
+) -> Result<usize, String> {
+    if database.group_exists(new_group) {
+        return Err(format!(
+            "The folder \"{new_group}\" already exists. Choose a new folder name."
+        ));
+    }
+    let old_segments: Vec<String> = old_group
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let ids: Vec<EntryId> = database
+        .list_entries()
+        .into_iter()
+        .filter(|entry| entry.group_path == old_segments)
+        .filter(|entry| {
+            database
+                .get_field(&entry.id, "_TroveType")
+                .ok()
+                .flatten()
+                .as_deref()
+                == Some("totp")
+        })
+        .map(|entry| entry.id)
+        .collect();
+    database
+        .add_group(new_group)
+        .map_err(|e| e.to_string())?;
+    for id in &ids {
+        database
+            .move_entry(id, new_group)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(ids.len())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpLocationResult {
+    /// Standalone 2FA entries moved from the old default folder.
+    pub moved: usize,
+    /// Set when `moved > 0`: the database whose list the caller should reload.
+    pub from_database_id: Option<String>,
+}
+
+/// Change the default folder for new 2FA entries.
+///
+/// Changing folders within one database moves the standalone `totp` entries in
+/// the old default folder to a new folder — which must not already exist, so
+/// two folders are never silently merged. Changing to another database only
+/// changes the default for new codes; existing codes stay where they are and
+/// are still found by their `otp` field. Login entries with `otp` attached are
+/// never moved.
+#[tauri::command]
+pub async fn set_totp_location(
+    app: AppHandle,
+    database_id: String,
+    group: String,
+) -> Result<TotpLocationResult, String> {
+    let group = normalize_group_path(&group)?;
+    let settings = load_settings(&app);
+    let old = settings.totp_location.clone();
+    let mut moved = 0usize;
+    let mut from_database_id = None;
+    if let Some(old) = old {
+        if old.database_id == database_id && old.group != group && !old.group.is_empty() {
+            let old_group = old.group.clone();
+            let new_group = group.clone();
+            let old_db_id = old.database_id.clone();
+            moved = on_database_write(app.clone(), old_db_id.clone(), move |database| {
+                apply_totp_location_move(database, &old_group, &new_group)
+            })
+            .await?;
+            from_database_id = Some(old_db_id);
+        }
+    }
+    let mut next = settings;
+    next.totp_location = Some(TotpLocation {
+        database_id,
+        group,
+    });
+    save_settings(&app, &next)?;
+    Ok(TotpLocationResult {
+        moved,
+        from_database_id,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,6 +441,73 @@ mod tests {
             .err()
             .unwrap()
             .contains("More than one QR code"));
+    }
+
+    #[test]
+    fn adding_a_code_creates_a_typed_authenticator_entry() {
+        let (mut database, path) = super::super::tests::temp_database();
+        let id = apply_add_totp_entry(&mut database, "2FA", URI).unwrap();
+
+        let entry = database.get_entry(&id).unwrap();
+        assert_eq!(entry.title, "Example Co");
+        assert_eq!(entry.username.as_deref(), Some("alice+test@example.org"));
+        assert_eq!(entry.group_path, vec!["2FA".to_string()]);
+        assert_eq!(
+            database
+                .get_field(&id, "_TroveType")
+                .unwrap()
+                .as_deref(),
+            Some("totp")
+        );
+        let otp = database.get_field(&id, "otp").unwrap().unwrap();
+        assert!(otp.contains("digits=6"), "default width recorded: {otp}");
+        assert_eq!(database.totp_at(&id, 59).unwrap().code, "287082");
+
+        let dtos = build_entry_dtos(&database);
+        assert_eq!(dtos.len(), 1);
+        assert!(dtos[0].has_totp);
+        assert_eq!(dtos[0].entry_type, "totp");
+        assert_eq!(dtos[0].issuer, "Example Co");
+        drop(database);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn changing_the_default_folder_moves_only_standalone_totp_entries() {
+        let (mut database, path) = super::super::tests::temp_database();
+        let moved_id = apply_add_totp_entry(&mut database, "2FA", URI).unwrap();
+        // A login entry that happens to carry an otp field is not a standalone
+        // authenticator entry and must stay in its folder.
+        let login_id = database.add_entry("2FA/Login").unwrap();
+        database.set_field(&login_id, "otp", URI).unwrap();
+        let other_id = apply_add_totp_entry(&mut database, "Elsewhere", URI).unwrap();
+
+        let moved = apply_totp_location_move(&mut database, "2FA", "Codes/TwoFactor").unwrap();
+        assert_eq!(moved, 1);
+        assert_eq!(
+            database.get_entry(&moved_id).unwrap().group_path,
+            vec!["Codes".to_string(), "TwoFactor".to_string()]
+        );
+        assert_eq!(
+            database.get_entry(&login_id).unwrap().group_path,
+            vec!["2FA".to_string()]
+        );
+        assert_eq!(
+            database.get_entry(&other_id).unwrap().group_path,
+            vec!["Elsewhere".to_string()]
+        );
+        assert!(database.group_exists("Codes/TwoFactor"));
+        assert!(database
+            .get_entry(&login_id)
+            .unwrap()
+            .title
+            .contains("Login"));
+
+        // The destination must be new; an existing folder is never merged into.
+        let error = apply_totp_location_move(&mut database, "Codes/TwoFactor", "2FA").unwrap_err();
+        assert!(error.contains("already exists"), "{error}");
+        drop(database);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]

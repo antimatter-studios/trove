@@ -139,6 +139,12 @@ export const decodeTotpQr = (path) => invoke('decode_totp_qr', { path });
 export const parseTotpUri = (uri) => invoke('parse_totp_uri', { uri });
 export const setEntryTotp = (id, entryId, uri) =>
   invoke('set_entry_totp', { id, entryId, uri });
+// Create a standalone authenticator entry in `group` of database `id`.
+export const addTotpEntry = (id, group, uri) =>
+  invoke('add_totp_entry', { id, group, uri });
+// Change the default 2FA folder; same-database changes move existing codes.
+export const setTotpLocation = (databaseId, group) =>
+  invoke('set_totp_location', { databaseId, group });
 
 /* ---- Mutations (backend saves, then returns the fresh list) ---- */
 

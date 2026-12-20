@@ -62,6 +62,6 @@ function Icon({ name, size = 18, className = "", style }) {
   );
 }
 
-const TYPE_ICON = { ssh: "key", cert: "cert", db: "db", login: "globe" };
+const TYPE_ICON = { ssh: "key", cert: "cert", db: "db", login: "globe", totp: "shield" };
 
 export { Icon, TYPE_ICON };

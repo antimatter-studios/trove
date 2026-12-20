@@ -1054,6 +1054,7 @@ function Detail({ databaseId, entry, notes, fields, password, onCopy, copiedKey,
     );
   }
   const si = strengthInfo(entry.strength);
+  const isTotp = entry.type === "totp";
   return (
     <div className="pane detail">
       {/* App-level controls live at the top of this column now; there is no
@@ -1073,7 +1074,7 @@ function Detail({ databaseId, entry, notes, fields, password, onCopy, copiedKey,
             <div className="dt-badge"><Icon name={TYPE_ICON[entry.type] || "key"} size={24} /></div>
             <div className="dt-heading">
               <div className="dt-title">{entry.title}</div>
-              <div className="dt-type"><Icon name="hash" size={12} />{entry.type}</div>
+              <div className="dt-type"><Icon name="hash" size={12} />{isTotp ? "Two-factor" : entry.type}</div>
             </div>
             <div className="dt-actions">
               {onHistory && <button className="icon-btn" onClick={() => onHistory(entry)} title="Entry history" aria-label="Entry history"><Icon name="clock" size={17} /></button>}
@@ -1094,29 +1095,40 @@ function Detail({ databaseId, entry, notes, fields, password, onCopy, copiedKey,
           </div>
         )}
 
-        <div className="dt-section">
-          <div className="dt-sec-label cap-head">
-            <span>Credentials</span>
-            {onAddTotp && !entry.hasTotp && (
-              <button className="att-add" onClick={() => onAddTotp(entry)}>
-                <Icon name="plus" size={13} /> Add 2FA
-              </button>
+        {isTotp ? (
+          <div className="dt-section">
+            <div className="dt-sec-label">One-time code</div>
+            <Field k="Account" value={entry.username} onCopy={onCopy} copiedKey={copiedKey} copyId={entry.id + ":user"} />
+            {entry.hasTotp && (
+              <TotpField key={JSON.stringify([databaseId, entry.id, entry.modified])} databaseId={databaseId} entryId={entry.id} onCopy={onCopy} copiedKey={copiedKey} />
             )}
+            {entry.url && <Field k="URL" value={entry.url} link onCopy={onCopy} copiedKey={copiedKey} copyId={entry.id + ":url"} />}
           </div>
-          <Field k="Username" value={entry.username} onCopy={onCopy} copiedKey={copiedKey} copyId={entry.id + ":user"} />
-          <Field k="Password" value={password || ""} maskLen={entry.pwLen} secret revealed={revealed} onReveal={onToggleReveal} onCopy={onCopy} copiedKey={copiedKey} copyId={entry.id + ":pass"} />
-          <div className="strength" style={{ "--strength": si.color }}>
-            <div className="strength-bar"><i style={{ width: entry.strength + "%" }} /></div>
-            <div className="strength-meta">
-              <span className="strength-label">{si.label}</span>
-              <span className="strength-score">{entry.strength}/100 · {entry.pwLen} chars</span>
+        ) : (
+          <div className="dt-section">
+            <div className="dt-sec-label cap-head">
+              <span>Credentials</span>
+              {onAddTotp && !entry.hasTotp && (
+                <button className="att-add" onClick={() => onAddTotp(entry)}>
+                  <Icon name="plus" size={13} /> Add 2FA
+                </button>
+              )}
             </div>
+            <Field k="Username" value={entry.username} onCopy={onCopy} copiedKey={copiedKey} copyId={entry.id + ":user"} />
+            <Field k="Password" value={password || ""} maskLen={entry.pwLen} secret revealed={revealed} onReveal={onToggleReveal} onCopy={onCopy} copiedKey={copiedKey} copyId={entry.id + ":pass"} />
+            <div className="strength" style={{ "--strength": si.color }}>
+              <div className="strength-bar"><i style={{ width: entry.strength + "%" }} /></div>
+              <div className="strength-meta">
+                <span className="strength-label">{si.label}</span>
+                <span className="strength-score">{entry.strength}/100 · {entry.pwLen} chars</span>
+              </div>
+            </div>
+            {entry.hasTotp && (
+              <TotpField key={JSON.stringify([databaseId, entry.id, entry.modified])} databaseId={databaseId} entryId={entry.id} onCopy={onCopy} copiedKey={copiedKey} />
+            )}
+            {entry.url && <Field k="URL" value={entry.url} link onCopy={onCopy} copiedKey={copiedKey} copyId={entry.id + ":url"} />}
           </div>
-          {entry.hasTotp && (
-            <TotpField key={JSON.stringify([databaseId, entry.id, entry.modified])} databaseId={databaseId} entryId={entry.id} onCopy={onCopy} copiedKey={copiedKey} />
-          )}
-          {entry.url && <Field k="URL" value={entry.url} link onCopy={onCopy} copiedKey={copiedKey} copyId={entry.id + ":url"} />}
-        </div>
+        )}
 
         {entry.sshKeyAttachment && (
           <AgentSection entry={entry} onChange={onToggleAgentKey} />

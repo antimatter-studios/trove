@@ -98,6 +98,16 @@ impl RegisteredDatabase {
     }
 }
 
+/// Where new two-factor authentication codes are created by default.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpLocation {
+    /// Registered database id (see [`DatabaseDto::id`]).
+    pub database_id: String,
+    /// Group path inside that database, e.g. `2FA`.
+    pub group: String,
+}
+
 /// Persisted app settings. Mirrors the daemon's switches, but as real
 /// settings rather than environment variables — a GUI has no shell.
 #[derive(Serialize, Deserialize, Clone)]
@@ -124,6 +134,10 @@ pub struct Settings {
     /// retract keys from the OS agent, which have their own expiry. Locking a
     /// UI and revoking machine-wide credentials are different decisions.
     pub idle_lock_minutes: u32,
+    /// Default folder for codes added from the Two-Factor Authentication page.
+    /// `None` means no default has been chosen yet; the page suggests `2FA` in
+    /// the first unlocked writable database and persists it on first add.
+    pub totp_location: Option<TotpLocation>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -169,6 +183,7 @@ impl Default for Settings {
             system_agent_lifetime: 900,
             materialize: false,
             idle_lock_minutes: 5,
+            totp_location: None,
         }
     }
 }
@@ -315,7 +330,9 @@ pub struct EntryDto {
     pub inherited_tags: Vec<String>,
     pub username: String,
     pub url: String,
-    /// `"login" | "ssh" | "cert" | "db"` — stored `_TroveType` else derived.
+    /// Issuer from the entry's `otp` URI, or `""` when it has none.
+    pub issuer: String,
+    /// `"login" | "ssh" | "cert" | "db" | "totp"` — stored `_TroveType` else derived.
     pub entry_type: String,
     /// `0..=100`, computed server-side from the password.
     pub strength: u8,
@@ -1098,6 +1115,32 @@ fn build_group_dtos(database: &Database) -> Vec<GroupDto> {
         .collect()
 }
 
+/// The issuer an `otp` URI names, preferring its `issuer` query parameter and
+/// falling back to the `Issuer:account` label, the same order the import
+/// preview uses.
+fn otp_issuer(uri: &str) -> String {
+    let label_issuer = url::Url::parse(uri)
+        .ok()
+        .and_then(|url| {
+            percent_encoding::percent_decode_str(url.path().trim_start_matches('/'))
+                .decode_utf8()
+                .ok()
+                .map(|label| label.into_owned())
+        })
+        .and_then(|label| {
+            label
+                .split_once(':')
+                .map(|(issuer, _)| issuer.trim().to_string())
+        })
+        .filter(|issuer| !issuer.is_empty());
+    trove_core::totp_uri_parameters(uri)
+        .ok()
+        .and_then(|parameters| parameters.issuer)
+        .filter(|issuer| !issuer.is_empty())
+        .or(label_issuer)
+        .unwrap_or_default()
+}
+
 fn entry_dto(database: &Database, s: trove_core::EntrySummary) -> EntryDto {
     // Read the reserved fields + password (for strength/length) per entry.
     // These are computed server-side; the password never leaves this function.
@@ -1121,9 +1164,9 @@ fn entry_dto(database: &Database, s: trove_core::EntrySummary) -> EntryDto {
     };
     let pw_len = u16::try_from(password.chars().count()).unwrap_or(u16::MAX);
     let strength = strength(&password);
-    let has_totp = database
-        .fields_with_prefix(&s.id, OTP_FIELD)
-        .is_ok_and(|fields| fields.iter().any(|field| field == OTP_FIELD));
+    let otp_uri = database.get_field(&s.id, OTP_FIELD).ok().flatten();
+    let has_totp = otp_uri.is_some();
+    let issuer = otp_uri.as_deref().map(otp_issuer).unwrap_or_default();
     let (ssh_key_attachment, agent_key, policy) =
         agent_key_state(database, &s.id, &s.attachment_names);
 
@@ -1137,6 +1180,7 @@ fn entry_dto(database: &Database, s: trove_core::EntrySummary) -> EntryDto {
         inherited_tags: s.inherited_tags,
         username: s.username.unwrap_or_default(),
         url,
+        issuer,
         entry_type,
         strength,
         pw_len,
