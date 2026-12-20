@@ -974,7 +974,7 @@ function App() {
       <button className="icon-btn" onClick={toggleTheme} title="Toggle theme (⌘J)"><Icon name={theme === "dark" ? "sun" : "moon"} size={17} /></button>
       <button className={"icon-btn" + (themeMenu ? " active" : "")} onClick={() => setThemeMenu((m) => !m)} title="Appearance"><Icon name="droplet" size={17} /></button>
       <button className="icon-btn" onClick={openSettings} title="Settings"><Icon name="gear" size={17} /></button>
-      <button className="icon-btn" onClick={() => setHelp(true)} title="Shortcuts (?)" style={{ fontWeight: 700, fontSize: 15 }}>?</button>
+      <button className="icon-btn help-btn" onClick={() => setHelp(true)} title="Shortcuts (?)">?</button>
     </>
   );
 

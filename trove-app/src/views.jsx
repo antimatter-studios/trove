@@ -146,7 +146,7 @@ function Sidebar({ tree, selectedGroup, onSelectGroup, onEditGroupTags, database
           <div className="vbadge">
             <Icon name={database.locked ? "lock" : "unlock"} size={16} />
           </div>
-          <div style={{ minWidth: 0, flex: 1, textAlign: "left" }}>
+          <div className="sb-database-text">
             <div className="vname">{database.name}</div>
             <div className="vmeta">
               {database.locked ? "Locked" : "Unlocked"}
@@ -232,7 +232,7 @@ function EntryList({ entries, selectedId, onSelect, title, subtitle, sort, onCyc
           placeholder={"Search " + (databaseName || "database").toLowerCase() + "…"}
         />
         {query ? (
-          <button className="icon-btn" style={{ width: 22, height: 22 }} onClick={(e) => { e.stopPropagation(); onQuery(""); }}>
+          <button className="icon-btn search-clear" onClick={(e) => { e.stopPropagation(); onQuery(""); }}>
             <Icon name="x" size={13} />
           </button>
         ) : (
@@ -249,11 +249,11 @@ function EntryList({ entries, selectedId, onSelect, title, subtitle, sort, onCyc
         </button>
       </div>
       <div className="col-head">
-        <span>Entry</span><span style={{ textAlign: "right" }}>Modified</span>
+        <span>Entry</span><span className="col-mod">Modified</span>
       </div>
       <div className="list-scroll" ref={listRef}>
         {entries.length === 0 && (
-          <div style={{ padding: "50px 20px", textAlign: "center", color: "var(--text-faint)", fontSize: 13 }}>No entries match.</div>
+          <div className="list-empty">No entries match.</div>
         )}
         {entries.map((e) => (
           <div
@@ -282,7 +282,7 @@ function EntryList({ entries, selectedId, onSelect, title, subtitle, sort, onCyc
 }
 
 /* ============ DETAIL ============ */
-function Field({ k, value, displayValue = value, secret, revealed, onReveal, link, onCopy, copiedKey, copyId, maskLen, copyTitle = "Copy", copyDisabled, children }) {
+function Field({ k, value, displayValue = value, secret, revealed, onReveal, link, onCopy, copiedKey, copyId, maskLen, copyTitle = "Copy", copyDisabled, children, actions }) {
   const isCopied = copiedKey === copyId;
   const dots = typeof maskLen === "number" ? maskLen : (value ? value.length : 0);
   return (
@@ -310,6 +310,7 @@ function Field({ k, value, displayValue = value, secret, revealed, onReveal, lin
         <button className={"fact" + (isCopied ? " copied" : "")} disabled={copyDisabled} onClick={() => onCopy(value, copyId, secret ? "password" : k.toLowerCase())} title={copyTitle}>
           <Icon name={isCopied ? "check" : "copy"} size={16} />
         </button>
+        {actions}
       </div>
     </div>
   );
@@ -381,31 +382,32 @@ function AttributeField({ entry, field, fields, onCopy, copiedKey, onSave, onDel
     }
   };
   return (
-    <div>
+    <div className="attr">
       {draft ? (
-        <div className="fld" style={{ marginBottom: 8 }}>
+        <div className="fld">
           <input className="inp mono" aria-label={`Attribute name ${field.k}`} value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} />
           <textarea className="inp mono" aria-label={`Attribute value ${field.k}`} rows={2} value={draft.value} onChange={(e) => setDraft((d) => ({ ...d, value: e.target.value }))} />
-          <div style={{ display: "flex", gap: 6 }}>
+          <div className="attr-buttons">
             <button className="btn-accent" onClick={save} disabled={busy || !draft.name.trim()}>Save</button>
             <button className="btn-ghost" onClick={() => setDraft(null)} disabled={busy}>Cancel</button>
           </div>
         </div>
       ) : (
         <>
-          <Field k={field.k} value={field.v} onCopy={onCopy} copiedKey={copiedKey} copyId={entry.id + ":attr:" + field.k} />
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 4, marginTop: -5, marginBottom: 6 }}>
-            <button className="icon-btn" title={`Edit ${field.k}`} aria-label={`Edit ${field.k}`} onClick={() => begin(false)}><Icon name="edit" size={14} /></button>
-            <button className="icon-btn" title={`Duplicate ${field.k}`} aria-label={`Duplicate ${field.k}`} onClick={() => begin(true)}><Icon name="copy" size={14} /></button>
-            {confirming ? (
+          <Field k={field.k} value={field.v} onCopy={onCopy} copiedKey={copiedKey} copyId={entry.id + ":attr:" + field.k}
+            actions={!confirming && (
               <>
-                <button className="btn-danger" onClick={remove} disabled={busy}>Confirm delete</button>
-                <button className="btn-ghost" onClick={() => setConfirming(false)} disabled={busy}>Cancel</button>
+                <button className="fact" title={`Edit ${field.k}`} aria-label={`Edit ${field.k}`} onClick={() => begin(false)}><Icon name="edit" size={15} /></button>
+                <button className="fact" title={`Duplicate ${field.k}`} aria-label={`Duplicate ${field.k}`} onClick={() => begin(true)}><Icon name="plus" size={15} /></button>
+                <button className="fact" title={`Delete ${field.k}`} aria-label={`Delete ${field.k}`} onClick={() => setConfirming(true)}><Icon name="trash" size={15} /></button>
               </>
-            ) : (
-              <button className="icon-btn" title={`Delete ${field.k}`} aria-label={`Delete ${field.k}`} onClick={() => setConfirming(true)}><Icon name="trash" size={14} /></button>
-            )}
-          </div>
+            )} />
+          {confirming && (
+            <div className="attr-buttons">
+              <button className="btn-danger" onClick={remove} disabled={busy}>Confirm delete</button>
+              <button className="btn-ghost" onClick={() => setConfirming(false)} disabled={busy}>Cancel</button>
+            </div>
+          )}
         </>
       )}
       {error && <div className="att-err">{error}</div>}
@@ -874,7 +876,7 @@ function AttachmentsSection({ databaseId, entry }) {
 
   return (
     <div className="dt-section">
-      <div className="dt-sec-label" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <div className="dt-sec-label cap-head">
         <span>Attachments{items.length ? ` · ${items.length}` : ""}</span>
         <span className="att-addgroup">
           <button className="att-add" onClick={pickFile} disabled={busy}>
@@ -912,7 +914,7 @@ function AttachmentsSection({ databaseId, entry }) {
         <div className="att-empty">No files on this entry.</div>
       )}
 
-      <div className="att-list">
+      {(items.length > 0 || pending) && <div className="att-list">
         {items.map((a) => (
           <div
             key={a.name}
@@ -939,7 +941,7 @@ function AttachmentsSection({ databaseId, entry }) {
             <span className="att-kind">saving…</span>
           </div>
         )}
-      </div>
+      </div>}
 
       {err && <div className="att-err">{err}</div>}
 
@@ -1065,11 +1067,11 @@ function Detail({ databaseId, entry, notes, fields, password, onCopy, copiedKey,
                 <span className="seg">{g}</span><span className="sl"><Icon name="chevron" size={11} /></span>
               </React.Fragment>
             ))}
-            <span style={{ color: "var(--text-dim)" }}>{entry.title}</span>
+            <span className="cur">{entry.title}</span>
           </div>
           <div className="dt-titlerow">
             <div className="dt-badge"><Icon name={TYPE_ICON[entry.type] || "key"} size={24} /></div>
-            <div style={{ minWidth: 0 }}>
+            <div className="dt-heading">
               <div className="dt-title">{entry.title}</div>
               <div className="dt-type"><Icon name="hash" size={12} />{entry.type}</div>
             </div>
@@ -1103,17 +1105,16 @@ function Detail({ databaseId, entry, notes, fields, password, onCopy, copiedKey,
           </div>
           <Field k="Username" value={entry.username} onCopy={onCopy} copiedKey={copiedKey} copyId={entry.id + ":user"} />
           <Field k="Password" value={password || ""} maskLen={entry.pwLen} secret revealed={revealed} onReveal={onToggleReveal} onCopy={onCopy} copiedKey={copiedKey} copyId={entry.id + ":pass"} />
-          <div className="strength">
-            <div className="strength-bar"><i style={{ width: entry.strength + "%", background: si.color }} /></div>
+          <div className="strength" style={{ "--strength": si.color }}>
+            <div className="strength-bar"><i style={{ width: entry.strength + "%" }} /></div>
             <div className="strength-meta">
-              <span style={{ color: si.color, fontWeight: 600, fontSize: 11.5 }}>{si.label}</span>
-              <span style={{ color: "var(--text-faint)", fontFamily: "var(--font-mono)", fontSize: 11 }}>{entry.strength}/100 · {entry.pwLen} chars</span>
+              <span className="strength-label">{si.label}</span>
+              <span className="strength-score">{entry.strength}/100 · {entry.pwLen} chars</span>
             </div>
           </div>
           {entry.hasTotp && (
             <TotpField key={JSON.stringify([databaseId, entry.id, entry.modified])} databaseId={databaseId} entryId={entry.id} onCopy={onCopy} copiedKey={copiedKey} />
           )}
-          {entry.url && <div style={{ height: 8 }} />}
           {entry.url && <Field k="URL" value={entry.url} link onCopy={onCopy} copiedKey={copiedKey} copyId={entry.id + ":url"} />}
         </div>
 
@@ -1141,7 +1142,7 @@ function Detail({ databaseId, entry, notes, fields, password, onCopy, copiedKey,
           </div>
         )}
 
-        <div className="dt-section" style={{ borderBottom: "none" }}>
+        <div className="dt-section">
           <div className="dt-sec-label">Metadata</div>
           <div className="meta-grid">
             <div className="meta-item"><div className="ml">Modified</div><div className="mv">{fullDate(entry.modified)} · {relTime(entry.modified)}</div></div>
