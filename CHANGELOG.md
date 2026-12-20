@@ -4,6 +4,25 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.10 — 2026-12-20
+
+**Two-factor codes can be added directly from the Two-Factor Authentication
+page.** Add code accepts a pasted `otpauth://` URI or a QR image and stores each
+code as a normal KDBX entry: the full URI in its Protected `otp` field
+(KeePassXC's format), the issuer as `Title`, the account as `UserName`, and
+`_TroveType = totp` so it has the shield icon and a code/account detail view.
+A code can use the default 2FA folder or a custom folder chosen for that code
+alone.
+
+The default location is shown on the 2FA page and can be changed. Until one is
+chosen, `2FA` in the first unlocked writable database is suggested and
+remembered on the first add. Changing the default inside one database moves the
+standalone `totp` entries from the old default folder into a new folder, which
+must not already exist; login entries with an attached `otp` and codes in custom
+folders stay put. Changing to another database leaves existing codes where they
+are — the 2FA list finds every code by its `otp` field, wherever it lives.
+(#549)
+
 ## v0.32.9 — 2026-12-20
 
 **The unlock page fills the phone screen, and spacing comes from each page's
