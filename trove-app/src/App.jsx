@@ -9,7 +9,7 @@ import { Home, TwoFactorList, MobileHeader, OpenDatabasePane } from './home.jsx'
 import { DatabaseSync, EntryHistoryModal } from './DatabaseSync.jsx';
 import { useDragController, DragGhost, rowAt, overList } from './drag.jsx';
 import { dropZone, indexTree, resolveGroupDrop, resolveEntryDrop } from './dnd.js';
-import { Unlock, CommandPalette, EntryForm, TotpImportModal, ConfirmDelete, HelpModal, ThemeMenu, DatabaseSwitcher, DatabaseMetadataModal, ClipboardToast, PlainToast, SettingsModal, NewDatabaseModal, EditFolderModal } from './overlays.jsx';
+import { Unlock, CommandPalette, EntryForm, TotpImportModal, TotpAddModal, TotpLocationModal, ConfirmDelete, HelpModal, ThemeMenu, DatabaseSwitcher, DatabaseMetadataModal, ClipboardToast, PlainToast, SettingsModal, NewDatabaseModal, EditFolderModal } from './overlays.jsx';
 // Trove — main app (multi-database, backed by real .kdbx files via src/api.js)
 
 const { useState, useEffect, useRef, useCallback } = React;
@@ -148,6 +148,8 @@ function App() {
   const [palette, setPalette] = useState(false);
   const [form, setForm] = useState(null);
   const [totpImport, setTotpImport] = useState(null);
+  const [totpAdd, setTotpAdd] = useState(false);
+  const [totpLocationOpen, setTotpLocationOpen] = useState(false);
   const [groupEditor, setGroupEditor] = useState(null);
   const [del, setDel] = useState(null);
   const [help, setHelp] = useState(false);
@@ -240,6 +242,7 @@ function App() {
   // header action first clears whatever is open instead of acting behind it.
   const closeOverlays = () => {
     setHistoryEntry(null); setPalette(false); setForm(null); setTotpImport(null);
+    setTotpAdd(false); setTotpLocationOpen(false);
     setGroupEditor(null); setDel(null); setHelp(false); setSettingsOpen(false);
     setThemeMenu(false); setSwitcher(false); setMetadataOpen(false);
     setNewDatabasePath(null);
@@ -294,6 +297,27 @@ function App() {
   // ---- tree, filtered + sorted list ----
   const tree = React.useMemo(() => buildTree(entries, database.groups), [entries, database.groups]);
   const binPath = recycleBinPath(database.groups);
+  // The default folder for new 2FA codes. Until it is saved, suggest `2FA` in
+  // the first unlocked writable database; adding there persists the choice.
+  const totpLocation = React.useMemo(() => {
+    const saved = settings && settings.totpLocation;
+    if (saved) {
+      const db = databases.find((item) => item.id === saved.databaseId);
+      if (db) {
+        return {
+          databaseId: db.id,
+          group: saved.group || "2FA",
+          configured: true,
+          locked: !!db.locked,
+          readOnly: !!db.readOnly,
+        };
+      }
+    }
+    const fallback = databases.find((item) => !item.locked && !item.readOnly);
+    return fallback
+      ? { databaseId: fallback.id, group: "2FA", configured: false, locked: false, readOnly: false }
+      : null;
+  }, [settings, databases]);
 
   const filtered = React.useMemo(() => {
     let out = entries;
@@ -324,7 +348,7 @@ function App() {
   }, [filtered, selId, patch]);
 
   const selected = entries.find((e) => e.id === selId) || null;
-  const anyOverlay = palette || form || totpImport || del || help || metadataOpen || historyEntry;
+  const anyOverlay = palette || form || totpImport || totpAdd || totpLocationOpen || del || help || metadataOpen || historyEntry;
 
   // ---- fetch secret detail (notes / custom fields / password) on selection ----
   // Re-runs on selection change AND when the selected entry's content changes:
@@ -518,6 +542,7 @@ function App() {
     stopClip();
     setSyncOpen(false); setHistoryEntry(null);
     setPalette(false); setForm(null); setTotpImport(null); setDel(null);
+    setTotpAdd(false); setTotpLocationOpen(false);
     const id = activeId;
     await lockOne(id, true);
     const next = databases.find((v) => v.id !== id && !v.locked);
@@ -534,6 +559,7 @@ function App() {
     stopClip();
     setSyncOpen(false); setHistoryEntry(null);
     setPalette(false); setForm(null); setTotpImport(null); setDel(null);
+    setTotpAdd(false); setTotpLocationOpen(false);
     const open = databases.filter((v) => !v.locked).map((v) => v.id);
     for (const id of open) await lockOne(id, false);
   }, [databases, lockOne, stopClip]);
@@ -569,6 +595,7 @@ function App() {
     setActiveId(target.id);
     setSwitcher(false); setSyncOpen(false); setHistoryEntry(null);
     setPalette(false); setForm(null); setTotpImport(null); setDel(null); setRevealed(false);
+    setTotpAdd(false); setTotpLocationOpen(false);
     if (target.locked) {
       setCenterView("unlock");
       setMobilePane("unlock");
@@ -593,6 +620,7 @@ function App() {
     }
     setSyncOpen(false); setHistoryEntry(null);
     setPalette(false); setForm(null); setTotpImport(null); setDel(null); setRevealed(false);
+    setTotpAdd(false); setTotpLocationOpen(false);
   };
   const goHome = () => {
     setSyncOpen(false); closeOverlays();
@@ -602,6 +630,7 @@ function App() {
   const openTotpList = () => {
     setSyncOpen(false); setHistoryEntry(null);
     setPalette(false); setForm(null); setTotpImport(null); setDel(null);
+    setTotpAdd(false); setTotpLocationOpen(false);
     setCenterView("totp");
     setMobilePane("totp");
   };
@@ -626,6 +655,21 @@ function App() {
   const revisionSaved = async (id = database.id) => {
     await revisionRefreshed(id);
     flashPlain("Entry version saved to " + (databases.find((item) => item.id === id)?.path || database.path));
+  };
+  const saveTotpLocation = async (databaseId, group) => {
+    const result = await api.setTotpLocation(databaseId, group);
+    setSettings((current) => ({
+      ...(current || {}),
+      totpLocation: { databaseId, group },
+    }));
+    const moved = result && result.moved ? result.moved : 0;
+    if (moved > 0 && result.fromDatabaseId) {
+      try { await revisionRefreshed(result.fromDatabaseId); } catch (e) { console.error("refreshing moved 2FA entries failed", e); }
+    }
+    setTotpLocationOpen(false);
+    flashPlain(moved > 0
+      ? `Moved ${moved} ${moved === 1 ? "code" : "codes"} to ${group}`
+      : "Default 2FA location saved");
   };
   const saveDatabase = async (id) => {
     const target = databaseStateRef.current.databases.find((item) => item.id === id);
@@ -770,6 +814,27 @@ function App() {
     }
     setTotpImport(null);
     flashPlain("Two-factor authentication added");
+  };
+  const saveNewTotp = async ({ databaseId, group, uri, isDefault }) => {
+    const result = await api.addTotpEntry(databaseId, group, uri);
+    setDatabases((current) => current.map((item) => item.id === databaseId
+      ? { ...item, entries: result.entries, groups: result.groups, loaded: true }
+      : item));
+    if (isDefault && !(settings && settings.totpLocation
+      && settings.totpLocation.databaseId === databaseId
+      && (settings.totpLocation.group || "2FA") === group)) {
+      try {
+        await api.setTotpLocation(databaseId, group);
+        setSettings((current) => ({
+          ...(current || {}),
+          totpLocation: { databaseId, group },
+        }));
+      } catch (e) {
+        flashPlain("Code added, but the default location wasn't saved: " + String(e));
+      }
+    }
+    setTotpAdd(false);
+    flashPlain("Two-factor code added");
   };
   const createFolder = async (typedPath) => {
     const path = typedPath;
@@ -925,6 +990,8 @@ function App() {
         if (switcher) return setSwitcher(false);
         if (themeMenu) return setThemeMenu(false);
         if (totpImport) return setTotpImport(null);
+        if (totpLocationOpen) return setTotpLocationOpen(false);
+        if (totpAdd) return setTotpAdd(false);
         if (form) return setForm(null);
         if (del) return setDel(null);
         if (help) return setHelp(false);
@@ -1137,7 +1204,10 @@ function App() {
             <>
               <TwoFactorList
                 databases={databases}
+                location={totpLocation}
                 mobile={isMobile}
+                onAddCode={() => setTotpAdd(true)}
+                onChangeLocation={() => setTotpLocationOpen(true)}
                 onOpenEntry={openTotpEntry}
                 onUnlockDatabase={(db) => openDatabaseFromHome(db)}
                 onCopy={copy}
@@ -1199,6 +1269,8 @@ function App() {
         {palette && <CommandPalette entries={entries} actions={paletteActions} onClose={() => setPalette(false)} onOpenEntry={(id) => { setSyncOpen(false); const entry = entries.find((item) => item.id === id); patch({ selId: id, group: entry?.groupPath || "__root" }); if (isMobile) setMobilePane("detail"); }} />}
         {form && <EntryForm key={form.entry ? form.entry.id : "new"} entry={form.entry} detail={form.detail} group={group} onClose={() => setForm(null)} onSave={saveEntry} onCreateFolder={createFolder} onDelete={(e) => { setForm(null); setDel(e); }} />}
         {totpImport && <TotpImportModal entry={totpImport} onClose={() => setTotpImport(null)} onSave={saveTotpImport} />}
+        {totpAdd && <TotpAddModal databases={databases} defaultLocation={totpLocation} onClose={() => setTotpAdd(false)} onSave={saveNewTotp} />}
+        {totpLocationOpen && <TotpLocationModal databases={databases} location={totpLocation} onClose={() => setTotpLocationOpen(false)} onSave={saveTotpLocation} />}
         {groupEditor && <EditFolderModal group={groupEditor} entries={entries} databaseId={database?.id} onClose={() => setGroupEditor(null)} onSave={saveGroupTags} onDelete={deleteFolder} />}
         {del && <ConfirmDelete entry={del} onCancel={() => setDel(null)} onConfirm={doDelete} />}
         {help && <HelpModal onClose={() => setHelp(false)} />}

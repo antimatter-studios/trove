@@ -576,22 +576,26 @@ function EntryForm({ entry, detail, group, onClose, onSave, onCreateFolder, onDe
 }
 
 /* ============ ADD 2FA ============ */
-// Import an entry's TOTP seed either from a QR screenshot or from a pasted
-// otpauth:// URI. Both go through the backend parser so the preview shown here
-// is the same data that will be stored, including defaults the URI left out.
-function TotpImportModal({ entry, onClose, onSave }) {
+// Import a TOTP seed either from a QR screenshot or from a pasted otpauth://
+// URI. Both go through the backend parser so the preview shown here is the same
+// data that will be stored, including defaults the URI left out.
+function useTotpSource(disabled = false) {
   const [uri, setUri] = React.useState("");
   const [preview, setPreview] = React.useState(null);
   const [source, setSource] = React.useState("");
   const [error, setError] = React.useState("");
   const [checking, setChecking] = React.useState(false);
-  const [saving, setSaving] = React.useState(false);
-  const inputRef = React.useRef(null);
-  React.useEffect(() => { inputRef.current && inputRef.current.focus(); }, []);
+
+  const changeUri = (value) => {
+    setUri(value);
+    setPreview(null);
+    setSource("");
+    setError("");
+  };
 
   const checkUri = async (event) => {
     event && event.preventDefault();
-    if (checking || saving) return;
+    if (checking || disabled) return;
     const text = uri.trim();
     if (!text) {
       setPreview(null);
@@ -613,7 +617,7 @@ function TotpImportModal({ entry, onClose, onSave }) {
   };
 
   const browseQr = async () => {
-    if (checking || saving) return;
+    if (checking || disabled) return;
     let picked;
     try {
       picked = await openDialog({
@@ -642,19 +646,118 @@ function TotpImportModal({ entry, onClose, onSave }) {
     }
   };
 
+  return { uri, changeUri, preview, source, error, setError, checking, checkUri, browseQr };
+}
+
+function TotpSourceFields({ inputId, inputRef, source, busy }) {
+  const { uri, changeUri, preview, source: decodedFrom, error, checking, checkUri, browseQr } = source;
+  return (
+    <>
+      <div className="fld">
+        <label htmlFor={inputId}>Authenticator URI</label>
+        <div className="pw-row">
+          <input
+            id={inputId} ref={inputRef} className="inp mono"
+            value={uri} spellCheck="false" autoComplete="off"
+            placeholder="otpauth://totp/Issuer:account?secret=…"
+            onChange={(e) => changeUri(e.target.value)}
+          />
+          <button type="submit" className="btn-ghost" disabled={busy || !uri.trim()}>
+            {checking ? "Checking…" : "Preview"}
+          </button>
+        </div>
+      </div>
+      <div className="fld">
+        <label>Or scan a QR image</label>
+        <div className="totp-qr-row">
+          <button type="button" className="btn-ghost" onClick={browseQr} disabled={busy}>
+            <Icon name="file" size={15} /> Browse QR image…
+          </button>
+          <span className="totp-hint">PNG or JPEG screenshot of the QR code</span>
+        </div>
+        {decodedFrom && <div className="totp-source">Decoded from <span>{decodedFrom}</span></div>}
+      </div>
+
+      {error && <div role="alert" className="att-err">{error}</div>}
+
+      {preview && (
+        <div className="totp-preview" role="status" aria-label="2FA preview">
+          <div className="totp-preview-row">
+            <span>Issuer</span><strong>{preview.issuer || "—"}</strong>
+          </div>
+          <div className="totp-preview-row">
+            <span>Account</span><strong>{preview.accountLabel}</strong>
+          </div>
+          <div className="totp-preview-row">
+            <span>Code</span><strong>{preview.digits} digits · {preview.period}s · {preview.algorithm}</strong>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function TotpDestinationFields({ prefix, databases, databaseId, group, onDatabaseId, onGroup, suggestExisting, hint }) {
+  const selected = databases.find((database) => database.id === databaseId);
+  const folders = ((selected && selected.groups) || [])
+    .filter((item) => item.path.length > 0 && !item.recycleBin)
+    .map((item) => item.path.join("/"))
+    .sort((left, right) => left.localeCompare(right, undefined, { sensitivity: "base" }));
+  const listId = `${prefix}-folders`;
+  return (
+    <div className="totp-dest">
+      <div className="fld">
+        <label htmlFor={`${prefix}-database`}>Database</label>
+        <select
+          id={`${prefix}-database`} className="inp"
+          value={databaseId} disabled={!databases.length}
+          onChange={(e) => onDatabaseId(e.target.value)}
+        >
+          {!databases.length && <option value="">No writable database open</option>}
+          {databases.map((database) => (
+            <option key={database.id} value={database.id}>{database.name}</option>
+          ))}
+        </select>
+      </div>
+      <div className="fld">
+        <label htmlFor={`${prefix}-folder`}>Folder</label>
+        <input
+          id={`${prefix}-folder`} className="inp mono"
+          value={group} spellCheck="false" autoComplete="off"
+          list={suggestExisting ? listId : undefined}
+          placeholder="2FA"
+          onChange={(e) => onGroup(e.target.value)}
+        />
+        {suggestExisting && (
+          <datalist id={listId}>
+            {folders.map((path) => <option key={path} value={path} />)}
+          </datalist>
+        )}
+        {hint && <div className="fld-hint">{hint}</div>}
+      </div>
+    </div>
+  );
+}
+
+function TotpImportModal({ entry, onClose, onSave }) {
+  const [saving, setSaving] = React.useState(false);
+  const source = useTotpSource(saving);
+  const inputRef = React.useRef(null);
+  React.useEffect(() => { inputRef.current && inputRef.current.focus(); }, []);
+
   const confirm = async () => {
-    if (!preview || saving) return;
+    if (!source.preview || saving) return;
     setSaving(true);
-    setError("");
+    source.setError("");
     try {
-      await onSave(preview.uri || uri.trim());
+      await onSave(source.preview.uri || source.uri.trim());
     } catch (e) {
       setSaving(false);
-      setError(String(e));
+      source.setError(String(e));
     }
   };
 
-  const busy = checking || saving;
+  const busy = source.checking || saving;
   const title = entry && entry.title ? entry.title : entry && entry.path ? entry.path : "entry";
 
   return (
@@ -663,7 +766,7 @@ function TotpImportModal({ entry, onClose, onSave }) {
         role="dialog" aria-modal="true" aria-label="Add 2FA"
         className="modal w520"
         onMouseDown={(e) => e.stopPropagation()}
-        onSubmit={checkUri}
+        onSubmit={source.checkUri}
       >
         <div className="modal-head">
           <div className="mh-badge"><Icon name="shield" size={18} /></div>
@@ -676,52 +779,193 @@ function TotpImportModal({ entry, onClose, onSave }) {
           </button>
         </div>
         <div className="modal-body">
-          <div className="fld">
-            <label htmlFor="totp-uri">Authenticator URI</label>
-            <div className="pw-row">
-              <input
-                id="totp-uri" ref={inputRef} className="inp mono"
-                value={uri} spellCheck="false" autoComplete="off"
-                placeholder="otpauth://totp/Issuer:account?secret=…"
-                onChange={(e) => { setUri(e.target.value); setPreview(null); setSource(""); setError(""); }}
-              />
-              <button type="submit" className="btn-ghost" disabled={busy || !uri.trim()}>
-                {checking ? "Checking…" : "Preview"}
-              </button>
-            </div>
-          </div>
-          <div className="fld">
-            <label>Or scan a QR image</label>
-            <div className="totp-qr-row">
-              <button type="button" className="btn-ghost" onClick={browseQr} disabled={busy}>
-                <Icon name="file" size={15} /> Browse QR image…
-              </button>
-              <span className="totp-hint">PNG or JPEG screenshot of the QR code</span>
-            </div>
-            {source && <div className="totp-source">Decoded from <span>{source}</span></div>}
-          </div>
-
-          {error && <div role="alert" className="att-err">{error}</div>}
-
-          {preview && (
-            <div className="totp-preview" role="status" aria-label="2FA preview">
-              <div className="totp-preview-row">
-                <span>Issuer</span><strong>{preview.issuer || "—"}</strong>
-              </div>
-              <div className="totp-preview-row">
-                <span>Account</span><strong>{preview.accountLabel}</strong>
-              </div>
-              <div className="totp-preview-row">
-                <span>Code</span><strong>{preview.digits} digits · {preview.period}s · {preview.algorithm}</strong>
-              </div>
-            </div>
-          )}
+          <TotpSourceFields inputId="totp-uri" inputRef={inputRef} source={source} busy={busy} />
         </div>
         <div className="modal-foot">
           <div className="grow" />
           <button type="button" className="btn-ghost" onClick={onClose} disabled={saving}>Cancel</button>
-          <button type="button" className="btn-primary" onClick={confirm} disabled={!preview || busy}>
+          <button type="button" className="btn-primary" onClick={confirm} disabled={!source.preview || busy}>
             {saving ? "Saving…" : "Add 2FA"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// Add a new standalone authenticator entry from the 2FA page. The destination
+// starts at the default folder, but can be changed for this code only.
+function TotpAddModal({ databases, defaultLocation, onClose, onSave }) {
+  const options = databases.filter((database) => !database.locked && !database.readOnly);
+  const initialDatabase = options.find((database) => database.id === defaultLocation?.databaseId) || options[0];
+  const [destination, setDestination] = React.useState({
+    databaseId: initialDatabase ? initialDatabase.id : "",
+    group: defaultLocation?.group || "2FA",
+  });
+  const [saving, setSaving] = React.useState(false);
+  const source = useTotpSource(saving);
+  const inputRef = React.useRef(null);
+  React.useEffect(() => { inputRef.current && inputRef.current.focus(); }, []);
+
+  const selectedDatabase = options.find((database) => database.id === destination.databaseId) || null;
+  const group = destination.group.trim() || "2FA";
+  const isDefault = !!defaultLocation
+    && defaultLocation.databaseId === destination.databaseId
+    && (defaultLocation.group || "2FA") === group;
+  const busy = source.checking || saving;
+
+  const confirm = async () => {
+    if (!source.preview || saving || !selectedDatabase) return;
+    setSaving(true);
+    source.setError("");
+    try {
+      await onSave({
+        databaseId: destination.databaseId,
+        group,
+        uri: source.preview.uri || source.uri.trim(),
+        isDefault,
+      });
+    } catch (e) {
+      setSaving(false);
+      source.setError(String(e));
+    }
+  };
+
+  return (
+    <div className="scrim center" onMouseDown={onClose}>
+      <form
+        role="dialog" aria-modal="true" aria-label="Add 2FA code"
+        className="modal w520"
+        onMouseDown={(e) => e.stopPropagation()}
+        onSubmit={source.checkUri}
+      >
+        <div className="modal-head">
+          <div className="mh-badge"><Icon name="shield" size={18} /></div>
+          <div>
+            <h2>Add 2FA code</h2>
+            <p>Scan a QR image or paste an otpauth:// URI, then choose where to keep it</p>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+            <Icon name="x" size={18} />
+          </button>
+        </div>
+        <div className="modal-body">
+          {!options.length && (
+            <p className="set-note">Unlock a writable database before adding a two-factor code.</p>
+          )}
+          <TotpSourceFields inputId="totp-add-uri" inputRef={inputRef} source={source} busy={busy} />
+          <div className="totp-dest-group">
+            <div className="fld-note">Store this code in</div>
+            <TotpDestinationFields
+              prefix="totp-add"
+              databases={options}
+              databaseId={destination.databaseId}
+              group={destination.group}
+              suggestExisting
+              hint={isDefault ? "This is the default location for new codes." : "Choose a folder, or type a new one to create it for this code only."}
+              onDatabaseId={(value) => {
+                setDestination((current) => ({ ...current, databaseId: value }));
+                source.setError("");
+              }}
+              onGroup={(value) => {
+                setDestination((current) => ({ ...current, group: value }));
+                source.setError("");
+              }}
+            />
+          </div>
+        </div>
+        <div className="modal-foot">
+          <div className="grow" />
+          <button type="button" className="btn-ghost" onClick={onClose} disabled={saving}>Cancel</button>
+          <button type="button" className="btn-primary" onClick={confirm} disabled={!source.preview || busy || !selectedDatabase}>
+            {saving ? "Saving…" : "Add code"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// Choose the default folder for new codes. Moving within one database moves the
+// standalone 2FA entries from the old default folder into a new folder; the
+// destination must not already exist so two folders are never merged.
+function TotpLocationModal({ databases, location, onClose, onSave }) {
+  const options = databases.filter((database) => !database.locked && !database.readOnly);
+  const initialDatabase = options.find((database) => database.id === location?.databaseId) || options[0];
+  const [databaseId, setDatabaseId] = React.useState(initialDatabase ? initialDatabase.id : "");
+  const [group, setGroup] = React.useState(location?.group || "2FA");
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const selectedDatabase = options.find((database) => database.id === databaseId) || null;
+  const nextGroup = group.trim() || "2FA";
+  const configured = !!location && location.configured !== false;
+  const sameDatabase = configured && location.databaseId === databaseId;
+  const moving = sameDatabase && (location.group || "2FA") !== nextGroup;
+  const oldDatabase = databases.find((database) => database.id === location?.databaseId);
+  const note = moving
+    ? `Existing 2FA codes in "${location.group || "2FA"}" move to "${nextGroup}". The new folder must not exist yet.`
+    : sameDatabase
+      ? `New codes will be stored in "${nextGroup}" in ${selectedDatabase ? selectedDatabase.name : "this database"}.`
+      : configured
+        ? `Codes already stored in ${oldDatabase ? oldDatabase.name : "the previous database"} stay where they are and still appear here. New codes go to "${nextGroup}"${selectedDatabase ? ` in ${selectedDatabase.name}` : ""}.`
+        : `New codes will be stored in "${nextGroup}"${selectedDatabase ? ` in ${selectedDatabase.name}` : ""}.`;
+
+  const save = async (event) => {
+    event && event.preventDefault();
+    if (saving || !selectedDatabase) return;
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(databaseId, nextGroup);
+    } catch (e) {
+      setSaving(false);
+      setError(String(e));
+    }
+  };
+
+  return (
+    <div className="scrim center" onMouseDown={onClose}>
+      <form
+        role="dialog" aria-modal="true" aria-label="Default 2FA location"
+        className="modal w520"
+        onMouseDown={(e) => e.stopPropagation()}
+        onSubmit={save}
+      >
+        <div className="modal-head">
+          <div className="mh-badge"><Icon name="folder" size={18} /></div>
+          <div>
+            <h2>Default 2FA location</h2>
+            <p>Where new two-factor codes are stored by default</p>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+            <Icon name="x" size={18} />
+          </button>
+        </div>
+        <div className="modal-body">
+          {!options.length && (
+            <p className="set-note">Unlock a writable database to choose a storage location.</p>
+          )}
+          <TotpDestinationFields
+            prefix="totp-location"
+            databases={options}
+            databaseId={databaseId}
+            group={group}
+            suggestExisting={false}
+            onDatabaseId={(value) => {
+              setDatabaseId(value);
+              if (configured && value !== location.databaseId) setGroup("2FA");
+              setError("");
+            }}
+            onGroup={(value) => { setGroup(value); setError(""); }}
+          />
+          <p className="set-note">{note}</p>
+          {error && <div role="alert" className="att-err">{error}</div>}
+        </div>
+        <div className="modal-foot">
+          <div className="grow" />
+          <button type="button" className="btn-ghost" onClick={onClose} disabled={saving}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={saving || !selectedDatabase}>
+            {saving ? "Saving…" : "Save location"}
           </button>
         </div>
       </form>
@@ -1343,4 +1587,4 @@ function DatabaseSwitcher({ databases, activeId, onSwitch, onSave, onRemove, onO
   );
 }
 
-export { Unlock, CommandPalette, EntryForm, TotpImportModal, EditFolderModal, FolderDefaults, ConfirmDelete, HelpModal, ClipboardToast, PlainToast, genPassword, ThemeMenu, THEMES, DatabaseSwitcher, DatabaseMetadataModal, SettingsModal, NewDatabaseModal, UnlockProgress, Switch };
+export { Unlock, CommandPalette, EntryForm, TotpImportModal, TotpAddModal, TotpLocationModal, EditFolderModal, FolderDefaults, ConfirmDelete, HelpModal, ClipboardToast, PlainToast, genPassword, ThemeMenu, THEMES, DatabaseSwitcher, DatabaseMetadataModal, SettingsModal, NewDatabaseModal, UnlockProgress, Switch };

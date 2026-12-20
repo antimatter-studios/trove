@@ -1229,7 +1229,27 @@ textarea.inp { height: auto; padding: 10px 12px; resize: vertical; line-height: 
 }
 .home-view-all { width: 100%; }
 .home-bottom-actions > button { flex: 1 1 0; min-width: 0; }
-.totp-head { display: flex; align-items: center; gap: 14px; }
+.totp-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; min-width: 0; }
+.totp-head { flex: 1; display: flex; align-items: center; gap: 14px; min-width: 0; }
+.totp-add-btn { flex: none; }
+.totp-location {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border: 1px solid var(--border-soft); border-radius: 12px; background: var(--bg-1);
+  min-width: 0; max-width: 100%; box-sizing: border-box;
+}
+.totp-location-icon {
+  width: 34px; height: 34px; border-radius: 9px; flex: none;
+  display: grid; place-items: center; background: var(--bg-3); color: var(--text-dim);
+}
+.totp-location-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.totp-location-label { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-ghost); }
+.totp-location-value { font-size: 12.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.totp-location-change { flex: none; }
+.totp-dest-group { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.totp-dest { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 10px; min-width: 0; align-items: start; }
+.totp-dest .fld { min-width: 0; }
+.totp-dest .fld-hint { font-size: 11.5px; line-height: 1.45; }
+.totp-dest select.inp, .totp-dest input.inp { width: 100%; min-width: 0; box-sizing: border-box; }
 .page-head-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .home-badge {
   width: 50px; height: 50px; border-radius: 14px; flex: none;
@@ -1370,6 +1390,9 @@ textarea.inp { height: auto; padding: 10px 12px; resize: vertical; line-height: 
   .body.mobile[data-pane="unlock"] > .pane.unlock-pane { display: flex; }
   .body.mobile .detail-bar { display: none; }
   .body.mobile .home-db-state { display: none; }
+  .body.mobile .totp-head-row { flex-direction: column; align-items: stretch; }
+  .body.mobile .totp-add-btn { width: 100%; }
+  .body.mobile .totp-dest { grid-template-columns: minmax(0, 1fr); }
   .body.mobile .totp-row { flex-wrap: wrap; }
   .body.mobile .totp-row-code { margin-left: auto; }
   .body.mobile .home-scroll, .body.mobile .totp-scroll { padding: 14px 14px calc(20px + env(safe-area-inset-bottom, 0px)); gap: 18px; }

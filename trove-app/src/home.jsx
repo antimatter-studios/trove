@@ -169,7 +169,7 @@ function TotpCodeRow({ databaseId, databaseName, entry, onOpen, onCopy, copiedKe
   );
 }
 
-function TwoFactorList({ databases, onOpenEntry, onUnlockDatabase, onCopy, copiedKey, onOpenDatabase, mobile }) {
+function TwoFactorList({ databases, location, onAddCode, onChangeLocation, onOpenEntry, onUnlockDatabase, onCopy, copiedKey, onOpenDatabase, mobile }) {
   const unlocked = databases.filter((db) => !db.locked);
   const locked = databases.filter((db) => db.locked);
   const groupsWithCodes = unlocked
@@ -177,17 +177,54 @@ function TwoFactorList({ databases, onOpenEntry, onUnlockDatabase, onCopy, copie
     .filter((group) => group.entries.length > 0);
   const noCodes = groupsWithCodes.length === 0;
   const noDatabases = databases.length === 0;
+  const canAdd = databases.some((db) => !db.locked && !db.readOnly);
+  const locationDb = location ? databases.find((db) => db.id === location.databaseId) : null;
+  const locationText = !location
+    ? "No writable database open"
+    : `${locationDb ? locationDb.name : "Unavailable database"} · ${location.group || "2FA"}`
+      + (locationDb && locationDb.locked ? " (locked)" : locationDb && locationDb.readOnly ? " (read only)" : "");
 
   return (
     <div className="pane totp" role="region" aria-label="Two-Factor Authentication">
       <div className="totp-scroll">
-        <div className={"totp-head" + (mobile ? " mobile-compact" : "")}>
-          <div className="home-badge"><Icon name="shield" size={24} /></div>
-          <div className="page-head-text">
-            {!mobile && <h2>Two-Factor Authentication</h2>}
-            <p>Live one-time codes from your unlocked databases. Codes refresh automatically.</p>
+        <div className="totp-head-row">
+          <div className={"totp-head" + (mobile ? " mobile-compact" : "")}>
+            <div className="home-badge"><Icon name="shield" size={24} /></div>
+            <div className="page-head-text">
+              {!mobile && <h2>Two-Factor Authentication</h2>}
+              <p>Live one-time codes from your unlocked databases. Codes refresh automatically.</p>
+            </div>
           </div>
+          {onAddCode && (
+            <button
+              type="button" className="btn-primary totp-add-btn"
+              disabled={!canAdd}
+              title={canAdd ? "Add a two-factor code" : "Unlock a writable database first"}
+              onClick={onAddCode}
+            >
+              <Icon name="plus" size={15} /> Add code
+            </button>
+          )}
         </div>
+
+        {!noDatabases && onAddCode && (
+          <div className="totp-location" aria-label="Default 2FA location">
+            <span className="totp-location-icon"><Icon name="folder" size={17} /></span>
+            <div className="totp-location-meta">
+              <span className="totp-location-label">Default location</span>
+              <span className="totp-location-value">{locationText}</span>
+            </div>
+            {onChangeLocation && (
+              <button
+                type="button" className="btn-ghost totp-location-change"
+                disabled={!canAdd}
+                onClick={onChangeLocation}
+              >
+                Change
+              </button>
+            )}
+          </div>
+        )}
 
         {noDatabases && (
           <div className="home-empty">
@@ -205,7 +242,7 @@ function TwoFactorList({ databases, onOpenEntry, onUnlockDatabase, onCopy, copie
         {!noDatabases && noCodes && (
           <div className="totp-empty">
             <h3>No two-factor authentication codes</h3>
-            <p>Add a 2FA secret to an entry from its detail pane and its live code will appear here.</p>
+            <p>Add a code here, or attach 2FA to an entry from its detail pane, and its live code will appear here.</p>
           </div>
         )}
 

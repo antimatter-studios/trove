@@ -80,6 +80,8 @@ pub fn run() {
             commands::decode_totp_qr,
             commands::parse_totp_uri,
             commands::set_entry_totp,
+            commands::add_totp_entry,
+            commands::set_totp_location,
             commands::save_entry,
             commands::delete_entry,
             commands::drop_entry,
