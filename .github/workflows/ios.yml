@@ -8,8 +8,9 @@ on:
     # ready_for_review runs a PR the moment it leaves draft; labeled lets
     # the run-pipeline:true label start a draft's pipeline.
     types: [opened, synchronize, reopened, ready_for_review, labeled]
-  # The merge queue tests each PR combined with the latest main before it
-  # merges; the gate always runs it.
+  # The merge queue does not repeat the pipeline: the pull request already
+  # ran it. The gate still runs in the queue so the required result check is
+  # reported, then skips every real job.
   merge_group:
 
 permissions:
@@ -24,11 +25,13 @@ concurrency:
 
 jobs:
   # Runs first; every other job needs it. A draft pull request runs nothing
-  # unless it carries the `run-pipeline:true` label. Pushes to main, manual
-  # runs and the merge queue always run. Only a draft can be held back: a run
-  # whose jobs all skip would report success over an earlier failure, and
-  # GitHub never merges a draft, so a ready PR always gets the full pipeline
-  # (adding any label to one reruns it).
+  # unless it carries the `run-pipeline:true` label, and the merge queue runs
+  # nothing either: the PR already ran the full pipeline, so the queue only
+  # reports its required check (a skipped job counts as a pass). Pushes to
+  # main and manual runs always run. Only a draft can be held back against
+  # its will: a run whose jobs all skip would report success over an earlier
+  # failure, and GitHub never merges a draft, so a ready PR always gets the
+  # full pipeline (adding any label to one reruns it).
   pipeline-gate:
     name: Pipeline gate
     runs-on: antimatter-vps-gate
@@ -39,10 +42,14 @@ jobs:
       - id: decide
         env:
           IS_PR: ${{ github.event_name == 'pull_request' }}
+          IS_QUEUE: ${{ github.event_name == 'merge_group' }}
           DRAFT: ${{ github.event.pull_request.draft == true }}
           OVERRIDE: ${{ contains(github.event.pull_request.labels.*.name, 'run-pipeline:true') }}
         run: |
-          if [ "$IS_PR" = true ] && [ "$DRAFT" = true ] && [ "$OVERRIDE" != true ]; then
+          if [ "$IS_QUEUE" = true ]; then
+            echo "Merge queue: the pull request already ran the pipeline; skipping it."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [ "$IS_PR" = true ] && [ "$DRAFT" = true ] && [ "$OVERRIDE" != true ]; then
             echo "Draft pull request without the run-pipeline:true label: the pipeline does not run."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
@@ -203,10 +210,10 @@ jobs:
   # The one check main requires from this workflow (.github-guard), so jobs can
   # be renamed, split into a matrix or path-filtered without stranding a merge.
   # It fails when any job failed or was cancelled; a job skipped by its own
-  # condition is fine. On a draft (gate succeeded, run=false) it skips like
-  # everything else; if the gate itself fails, it runs and fails. It stays out
-  # of a run that was cancelled (a newer push or leaving draft replaces runs
-  # in progress), which always() would not.
+  # condition is fine. On a draft or in the merge queue (gate succeeded,
+  # run=false) it skips like everything else; if the gate itself fails, it
+  # runs and fails. It stays out of a run that was cancelled (a newer push or
+  # leaving draft replaces runs in progress), which always() would not.
   result-gate:
     name: iOS CI result runner gate
     needs: pipeline-gate
