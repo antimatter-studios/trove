@@ -9,8 +9,8 @@ use trove_core::{totp_uri_parameters, Database, EntryId};
 use url::Url;
 
 use super::{
-    build_entry_dtos, build_group_dtos, load_settings, on_database_write, save_settings, SaveResult,
-    TotpLocation,
+    build_entry_dtos, build_group_dtos, load_settings, on_database_write, save_settings,
+    SaveResult, TotpLocation,
 };
 
 #[derive(Serialize)]
@@ -181,7 +181,11 @@ fn totp_entry_title(issuer: Option<&str>, account: &str) -> String {
 /// Create a normal KDBX entry for a scanned TOTP URI. The protected `otp`
 /// field holds the full URI (the KeePassXC/Trove format); Title and UserName
 /// give the entry a readable identity in lists and in other clients.
-fn apply_add_totp_entry(database: &mut Database, group: &str, uri: &str) -> Result<EntryId, String> {
+fn apply_add_totp_entry(
+    database: &mut Database,
+    group: &str,
+    uri: &str,
+) -> Result<EntryId, String> {
     let (preview, stored_uri) = parse_import(uri)?;
     let group = normalize_group_path(group)?;
     let title = totp_entry_title(preview.issuer.as_deref(), &preview.account_label);
@@ -253,9 +257,7 @@ fn apply_totp_location_move(
         })
         .map(|entry| entry.id)
         .collect();
-    database
-        .add_group(new_group)
-        .map_err(|e| e.to_string())?;
+    database.add_group(new_group).map_err(|e| e.to_string())?;
     for id in &ids {
         database
             .move_entry(id, new_group)
@@ -305,10 +307,7 @@ pub async fn set_totp_location(
         }
     }
     let mut next = settings;
-    next.totp_location = Some(TotpLocation {
-        database_id,
-        group,
-    });
+    next.totp_location = Some(TotpLocation { database_id, group });
     save_settings(&app, &next)?;
     Ok(TotpLocationResult {
         moved,
@@ -453,10 +452,7 @@ mod tests {
         assert_eq!(entry.username.as_deref(), Some("alice+test@example.org"));
         assert_eq!(entry.group_path, vec!["2FA".to_string()]);
         assert_eq!(
-            database
-                .get_field(&id, "_TroveType")
-                .unwrap()
-                .as_deref(),
+            database.get_field(&id, "_TroveType").unwrap().as_deref(),
             Some("totp")
         );
         let otp = database.get_field(&id, "otp").unwrap().unwrap();
