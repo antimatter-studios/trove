@@ -831,7 +831,7 @@ jobs:
       # kept here to work around that had begun to diverge from the guard.
       - name: Generate release notes from CHANGELOG.md
         id: notes
-        uses: antimatter-studios/agent-skills/.github/actions/changelog-notes@aeb2cad74a6cb6e358ecfc2736b88a926caed07d
+        uses: antimatter-studios/agent-skills/.github/actions/changelog-notes@79d737fe3f6c8598f482b36c6925015130c65a4f
         with:
           tag: ${{ github.event.inputs.tag || github.ref_name }}
           output-file: release-notes.md
