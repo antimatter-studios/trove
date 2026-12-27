@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.32.12
+Database Sync now includes Sync links: link two databases, map chosen folders between them, and choose two-way, A → B or B → A for each folder rule. Links can sync automatically when both databases are open or on demand. One-way links mirror the chosen folder (including removals); two-way links merge edits, propagate deletions and keep the losing version in history on conflict. Circular one-way graphs are detected before saving.
+
 ### v0.32.11
 Trove now creates a built-in primary database in its app data on first launch and makes it the default home for 2FA codes. Databases can be authorized on each device to reopen automatically at launch: one Face ID / Touch ID prompt opens the built-in database and every other authorized database together, with a password fallback if biometry is cancelled or unavailable.
 
@@ -453,6 +456,3 @@ One-time codes no longer stay stuck on `Loading…` when a TOTP reply lands just
 
 ### v0.32.3
 On the iPhone, the header has even space above and below its row, so a pressed header icon no longer touches the border, and a tapped icon no longer stays highlighted.
-
-### v0.32.2
-On the iPhone, Home shows a Two-Factor Authentication section with the first three live one-time codes, each with its countdown and copy button, and a View all button for the full list; with no codes it says why. The New database and Open database buttons lay out icon and label on one row, the build version sits under Trove in the header, and the header icon matches the brand text's height.
