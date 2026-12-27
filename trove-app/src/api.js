@@ -17,9 +17,27 @@ function normEntries(list) {
 
 /* ---- Database lifecycle ---- */
 
-// list_databases() -> Vec<DatabaseDto>  { id, name, file, path, locked }
+// primary_database_status() -> { path, exists }
+export function primaryDatabaseStatus() {
+  return invoke('primary_database_status');
+}
+
+// list_databases() -> Vec<DatabaseDto>  { id, name, file, path, locked, autoOpen, primary }
 export function listDatabases() {
   return invoke('list_databases');
+}
+
+// set_database_auto_open(id, enabled) -> DatabaseDto
+export function setDatabaseAutoOpen(id, enabled) {
+  return invoke('set_database_auto_open', { id, enabled });
+}
+
+// auto_open_databases() -> [{ id, entries }] | null
+// One biometric challenge opens every database authorized for auto-open.
+export function autoOpenDatabases() {
+  return invoke('auto_open_databases').then((result) => (
+    result ? result.map((item) => ({ ...item, entries: normEntries(item.entries) })) : result
+  ));
 }
 
 // register_database(path) -> DatabaseDto  (adds an existing .kdbx as locked; idempotent)

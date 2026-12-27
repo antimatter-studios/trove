@@ -34,10 +34,13 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::primary_database_status,
             commands::list_databases,
             commands::register_database,
             commands::take_opened_urls,
             commands::create_database,
+            commands::set_database_auto_open,
+            commands::auto_open_databases,
             commands::unlock_database,
             commands::build_info,
             commands::get_settings,

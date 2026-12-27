@@ -84,6 +84,17 @@ describe('database dropdown actions', () => {
     expect(container.querySelector('button button')).toBeNull();
   });
 
+  it('toggles auto-open for a database without switching or closing the menu', async () => {
+    callbacks.onSetAutoOpen = vi.fn().mockResolvedValue(undefined);
+    showSwitcher();
+    const button = screen.getByRole('button', { name: 'Auto-open database /local/same.kdbx' });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(button);
+    await waitFor(() => expect(callbacks.onSetAutoOpen).toHaveBeenCalledWith('local', true));
+    expect(callbacks.onSwitch).not.toHaveBeenCalled();
+    expect(callbacks.onClose).not.toHaveBeenCalled();
+  });
+
   it('uses icons and tooltips rather than visible action labels', () => {
     showSwitcher();
     for (const name of ['Save database /local/same.kdbx', 'Remove database /local/same.kdbx']) {

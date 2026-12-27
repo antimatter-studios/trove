@@ -102,6 +102,7 @@ mod tests {
             name: "database".to_string(),
             trove_uuid: None,
             bookmark: None,
+            auto_open: false,
         }];
         std::fs::write(&recents_path, serde_json::to_vec(&recents).expect("JSON"))
             .expect("persist registration");
@@ -145,6 +146,7 @@ mod tests {
             name: "other".to_string(),
             trove_uuid: Some("linked".to_string()),
             bookmark: None,
+            auto_open: false,
         });
         std::fs::write(&recents_path, serde_json::to_vec(&recents).expect("JSON"))
             .expect("persist other registration");
