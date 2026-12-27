@@ -17,6 +17,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   invoke.mockImplementation(async (command, args) => {
     switch (command) {
+      case 'primary_database_status': return { path: '/app/Trove.kdbx', exists: true };
       case 'list_databases': return databases;
       case 'list_entries': return [entry];
       case 'get_entry_detail': return { notes: '', fields: [], password: 'hidden' };

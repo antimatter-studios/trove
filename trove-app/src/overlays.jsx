@@ -58,9 +58,10 @@ function UnlockProgress({ progress }) {
   );
 }
 
-function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, autoUnlock, onAutoUnlock, hideTitle }) {
+function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, onSetAutoOpen, autoUnlock, onAutoUnlock, hideTitle }) {
   const bioName = biometricName();
   const [pw, setPw] = React.useState("");
+  const [openAtLaunch, setOpenAtLaunch] = React.useState(!!database.autoOpen);
   // { available, enrolled } — asked per database, and again whenever this screen
   // is shown, because both halves change without the app being told.
   const [bio, setBio] = React.useState({ available: false, enrolled: false });
@@ -136,7 +137,7 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, 
     const previous = lastDatabaseId.current;
     lastDatabaseId.current = database.id;
     if (previous === null || previous === database.id) return;
-    setPw(""); setErr(false); setBusy(false);
+    setPw(""); setErr(false); setBusy(false); setOpenAtLaunch(!!database.autoOpen);
   }, [database.id]);
 
   const submit = async (e) => {
@@ -165,6 +166,13 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, 
           console.warn(`could not remember this password for ${bioName}`, e3);
         }
       }
+      if (onSetAutoOpen && openAtLaunch !== !!database.autoOpen) {
+        try {
+          await onSetAutoOpen(database.id, openAtLaunch);
+        } catch (e3) {
+          console.warn("could not change auto-open for this database", e3);
+        }
+      }
       await drained();
       onReady(list);
       return;
@@ -187,6 +195,13 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, 
     try {
       const list = await onTouchId();
       if (!list) { setBusy(false); ref.current && ref.current.focus(); return; }
+      if (onSetAutoOpen && openAtLaunch !== !!database.autoOpen) {
+        try {
+          await onSetAutoOpen(database.id, openAtLaunch);
+        } catch (e3) {
+          console.warn("could not change auto-open for this database", e3);
+        }
+      }
       await drained();
       onReady(list);
     } catch (e2) {
@@ -279,6 +294,15 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, 
                 onChange={(e) => setRemember(e.target.checked)}
               />
               <span><Icon name="fingerprint" size={14} /> Remember with {bioName}</span>
+            </label>
+          )}
+          {onSetAutoOpen && (
+            <label className="ul-remember ul-autoopen" title={`Open this database automatically when Trove starts, using ${bioName}`}>
+              <input
+                type="checkbox" checked={openAtLaunch}
+                onChange={(e) => setOpenAtLaunch(e.target.checked)}
+              />
+              <span><Icon name="clock" size={14} /> Open automatically when Trove starts</span>
             </label>
           )}
         </div>
@@ -1173,6 +1197,81 @@ function HelpModal({ onClose }) {
 /* ============ NEW DATABASE ============ */
 // Second half of "create a database": the file has been chosen, now set the master
 // password. There is no recovery for a forgotten one, so it is confirmed.
+function PrimarySetupModal({ path, onCreate, onClose }) {
+  const [pw, setPw] = React.useState("");
+  const [confirm, setConfirm] = React.useState("");
+  const [show, setShow] = React.useState(false);
+  const [err, setErr] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const ref = React.useRef(null);
+  React.useEffect(() => { ref.current && ref.current.focus(); }, []);
+
+  const submit = async (e) => {
+    e && e.preventDefault();
+    if (busy) return;
+    if (!pw) { setErr("Choose a master password."); return; }
+    if (pw !== confirm) { setErr("The two passwords don't match."); return; }
+    setBusy(true); setErr("");
+    try {
+      await onCreate(path, pw);
+    } catch (e2) {
+      setBusy(false);
+      setErr(String(e2 && e2.message ? e2.message : e2) || "Couldn't create the built-in database.");
+    }
+  };
+
+  return (
+    <div className="scrim center" onMouseDown={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Set up built-in database" className="modal w460" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <div className="mh-badge"><Icon name="shield" size={18} /></div>
+          <div><h2>Set up your Trove database</h2><p>Always available on this device for your 2FA codes and more</p></div>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
+        </div>
+        <form onSubmit={submit}>
+          <div className="modal-body">
+            <p className="modal-text">
+              Trove keeps this database in its own app data. It is the default place for
+              new two-factor codes, and stays available without opening another file.
+              Next time, Face ID or Touch ID can unlock it for you.
+            </p>
+            <div className="fld">
+              <label htmlFor="primary-password">Master password for the built-in database</label>
+              <input
+                id="primary-password" ref={ref} className="inp mono"
+                type={show ? "text" : "password"} value={pw}
+                autoComplete="new-password"
+                onChange={(e) => { setPw(e.target.value); setErr(""); }}
+              />
+            </div>
+            <div className="fld">
+              <label htmlFor="primary-confirm">Confirm password</label>
+              <input
+                id="primary-confirm" className="inp mono"
+                type={show ? "text" : "password"} value={confirm}
+                autoComplete="new-password"
+                onChange={(e) => { setConfirm(e.target.value); setErr(""); }}
+              />
+            </div>
+            <label className="check-row">
+              <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
+              <span>Show passwords</span>
+            </label>
+            <p className={"modal-text" + (err ? " is-error" : "")}>
+              {err || "There is no way to recover this password. Store it somewhere you won't lose it."}
+            </p>
+          </div>
+          <div className="modal-foot">
+            <div className="grow" />
+            <button type="button" className="btn-ghost" onClick={onClose}>Later</button>
+            <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Creating…" : "Create built-in database"}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 function NewDatabaseModal({ path, onCreate, onClose }) {
   const [pw, setPw] = React.useState("");
   const [confirm, setConfirm] = React.useState("");
@@ -1493,7 +1592,7 @@ function DatabaseMetadataModal({ databaseId, databaseName, onClose, onSaved }) {
 }
 
 /* ============ DATABASE SWITCHER ============ */
-function DatabaseSwitcher({ databases, activeId, onSwitch, onSave, onRemove, onOpenNew, onNewDatabase, onClose }) {
+function DatabaseSwitcher({ databases, activeId, onSwitch, onSave, onRemove, onSetAutoOpen, onOpenNew, onNewDatabase, onClose }) {
   const [pending, setPending] = React.useState(null);
   const [error, setError] = React.useState("");
   const busy = React.useRef(false);
@@ -1506,6 +1605,20 @@ function DatabaseSwitcher({ databases, activeId, onSwitch, onSave, onRemove, onO
       await (action === "save" ? onSave : onRemove)(database.id);
     } catch (error) {
       setError(`${action === "save" ? "Save" : "Remove"} failed for ${database.path || database.file}: ${String(error)}`);
+    } finally {
+      busy.current = false;
+      setPending(null);
+    }
+  };
+  const toggleAutoOpen = async (database) => {
+    if (busy.current || !onSetAutoOpen) return;
+    busy.current = true;
+    setPending({ action: "auto", id: database.id });
+    setError("");
+    try {
+      await onSetAutoOpen(database.id, !database.autoOpen);
+    } catch (error) {
+      setError(`Auto-open failed for ${database.path || database.file}: ${String(error)}`);
     } finally {
       busy.current = false;
       setPending(null);
@@ -1544,8 +1657,21 @@ function DatabaseSwitcher({ databases, activeId, onSwitch, onSave, onRemove, onO
         <span className="kbd">⌘{shortcutIndex.get(database.id)}</span>
       </button>
       <div className="database-option-actions">
+        {onSetAutoOpen && (
+          <button
+            className={"icon-btn database-action-btn" + (database.autoOpen ? " active" : "")}
+            aria-label={"Auto-open database " + (database.path || database.file)}
+            aria-pressed={!!database.autoOpen}
+            aria-busy={pending?.id === database.id && pending.action === "auto"}
+            disabled={!!pending || (!database.autoOpen && database.locked)}
+            title={database.autoOpen ? "Opens automatically at launch with Touch ID / Face ID — click to stop" : database.locked ? "Unlock this database to open it automatically at launch" : "Open automatically at launch with Touch ID / Face ID"}
+            onClick={() => toggleAutoOpen(database)}
+          >
+            <Icon name={pending?.id === database.id && pending.action === "auto" ? "clock" : "fingerprint"} size={16} />
+          </button>
+        )}
         <button className="icon-btn database-action-btn" aria-label={"Save database " + (database.path || database.file)} aria-busy={pending?.id === database.id && pending.action === "save"} disabled={!!pending || database.locked || database.readOnly} title={database.locked ? "Unlock this database to save" : database.readOnly ? "Read-only database" : "Save database to disk"} onClick={() => runAction("save", database)}><Icon name={pending?.id === database.id && pending.action === "save" ? "clock" : "save"} size={16} /></button>
-        <button className="icon-btn database-action-btn" aria-label={"Remove database " + (database.path || database.file)} aria-busy={pending?.id === database.id && pending.action === "remove"} disabled={!!pending} title="Close and remove from Trove; the database file is kept" onClick={() => runAction("remove", database)}><Icon name={pending?.id === database.id && pending.action === "remove" ? "clock" : "x"} size={16} /></button>
+        <button className="icon-btn database-action-btn" aria-label={"Remove database " + (database.path || database.file)} aria-busy={pending?.id === database.id && pending.action === "remove"} disabled={!!pending || database.primary} title={database.primary ? "The built-in database stays in Trove" : "Close and remove from Trove; the database file is kept"} onClick={() => runAction("remove", database)}><Icon name={pending?.id === database.id && pending.action === "remove" ? "clock" : "x"} size={16} /></button>
       </div>
     </div>
   );
@@ -1587,4 +1713,4 @@ function DatabaseSwitcher({ databases, activeId, onSwitch, onSave, onRemove, onO
   );
 }
 
-export { Unlock, CommandPalette, EntryForm, TotpImportModal, TotpAddModal, TotpLocationModal, EditFolderModal, FolderDefaults, ConfirmDelete, HelpModal, ClipboardToast, PlainToast, genPassword, ThemeMenu, THEMES, DatabaseSwitcher, DatabaseMetadataModal, SettingsModal, NewDatabaseModal, UnlockProgress, Switch };
+export { Unlock, CommandPalette, EntryForm, TotpImportModal, TotpAddModal, TotpLocationModal, PrimarySetupModal, EditFolderModal, FolderDefaults, ConfirmDelete, HelpModal, ClipboardToast, PlainToast, genPassword, ThemeMenu, THEMES, DatabaseSwitcher, DatabaseMetadataModal, SettingsModal, NewDatabaseModal, UnlockProgress, Switch };

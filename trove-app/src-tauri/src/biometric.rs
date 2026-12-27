@@ -24,7 +24,8 @@ mod imp {
     use security_framework::passwords::{
         delete_generic_password, get_generic_password, set_generic_password,
     };
-    use std::path::Path;
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
     use std::time::Duration;
 
     /// Must match `trove-cli`'s `keychain::SERVICE`, so a database enrolled from
@@ -125,6 +126,42 @@ mod imp {
             .map(Some)
             .map_err(|_| "the stored password is not valid UTF-8".to_string())
     }
+
+    /// Release the stored passwords for several databases after one Touch ID
+    /// prompt. Returns `None` when the prompt was cancelled or unavailable.
+    pub fn unlock_many(
+        databases: &[PathBuf],
+        reason: &str,
+    ) -> Result<Option<HashMap<PathBuf, String>>, String> {
+        let enrolled: Vec<PathBuf> = databases
+            .iter()
+            .filter(|database| is_enrolled(database).unwrap_or(false))
+            .cloned()
+            .collect();
+        if enrolled.is_empty() {
+            return Ok(Some(HashMap::new()));
+        }
+        if !available() {
+            return Ok(None);
+        }
+        if !authenticate(reason)? {
+            return Ok(None);
+        }
+        let mut out = HashMap::new();
+        for database in enrolled {
+            let account = account(&database)?;
+            match get_generic_password(SERVICE, &account) {
+                Ok(bytes) => {
+                    if let Ok(password) = String::from_utf8(bytes) {
+                        out.insert(database, password);
+                    }
+                }
+                Err(e) if e.code() == NOT_FOUND => {}
+                Err(e) => return Err(format!("reading a stored password: {e}")),
+            }
+        }
+        Ok(Some(out))
+    }
 }
 
 #[cfg(target_os = "ios")]
@@ -136,7 +173,7 @@ mod imp {
     use core_foundation::string::{CFString, CFStringRef};
     use core_foundation_sys::base::{kCFAllocatorDefault, OSStatus};
     use objc2::rc::Retained;
-    use objc2_foundation::NSString;
+    use objc2_foundation::{NSError, NSString};
     use objc2_local_authentication::{LAContext, LAPolicy};
     use security_framework_sys::access_control::{
         kSecAccessControlBiometryAny, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
@@ -149,9 +186,12 @@ mod imp {
         kSecUseAuthenticationContext, kSecValueData,
     };
     use security_framework_sys::keychain_item::{SecItemAdd, SecItemCopyMatching, SecItemDelete};
+    use std::collections::HashMap;
     use std::ffi::c_void;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::ptr;
+    use std::sync::mpsc;
+    use std::time::Duration;
 
     /// Same service and account as macOS/CLI so the naming stays consistent
     /// across platforms; iOS keeps its own app keychain namespace.
@@ -368,11 +408,93 @@ mod imp {
             .map(Some)
             .map_err(|_| "the stored password is not valid UTF-8".to_string())
     }
+
+    /// Release the stored passwords for several databases after one Face ID /
+    /// Touch ID challenge. Returns `None` when the prompt was cancelled or
+    /// unavailable.
+    pub fn unlock_many(
+        databases: &[PathBuf],
+        reason: &str,
+    ) -> Result<Option<HashMap<PathBuf, String>>, String> {
+        let enrolled: Vec<PathBuf> = databases
+            .iter()
+            .filter(|database| is_enrolled(database).unwrap_or(false))
+            .cloned()
+            .collect();
+        if enrolled.is_empty() {
+            return Ok(Some(HashMap::new()));
+        }
+        if !available() {
+            return Ok(None);
+        }
+
+        let ctx = unsafe { LAContext::new() };
+        let reason = NSString::from_str(reason);
+        unsafe {
+            ctx.setLocalizedReason(&reason);
+            ctx.setLocalizedFallbackTitle(Some(&NSString::from_str("")));
+        }
+        let (tx, rx) = mpsc::channel();
+        let handler = block2::RcBlock::new(move |ok: objc2::runtime::Bool, _e: *mut NSError| {
+            let _ = tx.send(ok.as_bool());
+        });
+        unsafe {
+            ctx.evaluatePolicy_localizedReason_reply(
+                LAPolicy::DeviceOwnerAuthenticationWithBiometrics,
+                &reason,
+                &handler,
+            )
+        };
+        let authenticated = rx
+            .recv_timeout(Duration::from_secs(120))
+            .map_err(|_| "biometric prompt timed out".to_string())?;
+        if !authenticated {
+            return Ok(None);
+        }
+
+        let mut out = HashMap::new();
+        for path in enrolled {
+            let account = account(&path)?;
+            let mut pairs = base_query(&account);
+            pairs.push((
+                key(unsafe { kSecReturnData }),
+                CFBoolean::true_value().into_CFType(),
+            ));
+            pairs.push((
+                key(unsafe { kSecUseAuthenticationContext }),
+                context_value(&ctx),
+            ));
+            let params = CFDictionary::from_CFType_pairs(&pairs);
+            let mut result: *const c_void = ptr::null();
+            let status = unsafe { SecItemCopyMatching(params.as_concrete_TypeRef(), &mut result) };
+            if status != 0 {
+                if matches!(
+                    status,
+                    NOT_FOUND | USER_CANCELED | INTERACTION_NOT_ALLOWED | AUTH_FAILED
+                ) {
+                    continue;
+                }
+                return Err(format!(
+                    "reading a stored password after authenticating: {}",
+                    describe(status)
+                ));
+            }
+            if result.is_null() {
+                continue;
+            }
+            let data = unsafe { CFData::wrap_under_create_rule(result as CFDataRef) };
+            if let Ok(password) = String::from_utf8(data.bytes().to_vec()) {
+                out.insert(path, password);
+            }
+        }
+        Ok(Some(out))
+    }
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 mod imp {
-    use std::path::Path;
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
 
     fn unsupported() -> String {
         "Touch ID and Face ID are available on macOS and iOS only".to_string()
@@ -393,6 +515,12 @@ mod imp {
     pub fn unlock(_database: &Path, _reason: &str) -> Result<Option<String>, String> {
         Ok(None)
     }
+    pub fn unlock_many(
+        _databases: &[PathBuf],
+        _reason: &str,
+    ) -> Result<Option<HashMap<PathBuf, String>>, String> {
+        Ok(Some(HashMap::new()))
+    }
 }
 
-pub use imp::{available, enroll, forget, is_enrolled, unlock};
+pub use imp::{available, enroll, forget, is_enrolled, unlock, unlock_many};

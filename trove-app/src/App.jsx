@@ -9,7 +9,7 @@ import { Home, TwoFactorList, MobileHeader, OpenDatabasePane } from './home.jsx'
 import { DatabaseSync, EntryHistoryModal } from './DatabaseSync.jsx';
 import { useDragController, DragGhost, rowAt, overList } from './drag.jsx';
 import { dropZone, indexTree, resolveGroupDrop, resolveEntryDrop } from './dnd.js';
-import { Unlock, CommandPalette, EntryForm, TotpImportModal, TotpAddModal, TotpLocationModal, ConfirmDelete, HelpModal, ThemeMenu, DatabaseSwitcher, DatabaseMetadataModal, ClipboardToast, PlainToast, SettingsModal, NewDatabaseModal, EditFolderModal } from './overlays.jsx';
+import { Unlock, CommandPalette, EntryForm, TotpImportModal, TotpAddModal, TotpLocationModal, PrimarySetupModal, ConfirmDelete, HelpModal, ThemeMenu, DatabaseSwitcher, DatabaseMetadataModal, ClipboardToast, PlainToast, SettingsModal, NewDatabaseModal, EditFolderModal } from './overlays.jsx';
 // Trove — main app (multi-database, backed by real .kdbx files via src/api.js)
 
 const { useState, useEffect, useRef, useCallback } = React;
@@ -164,6 +164,8 @@ function App() {
   // otherwise, which makes "is this even my change?" a guess.
   const [build, setBuild] = useState(null);
   const [newDatabasePath, setNewDatabasePath] = useState(null);
+  const [primarySetup, setPrimarySetup] = useState(null);
+  const [autoOpening, setAutoOpening] = useState(false);
   const [revealed, setRevealed] = useState(false);
   // Secret detail for the selected entry, fetched on selection (get_entry_detail).
   const [detail, setDetail] = useState({ notes: "", fields: [], password: "" });
@@ -190,6 +192,13 @@ function App() {
   useEffect(() => {
     api.buildInfo().then(setBuild).catch(() => {});
     api.getSettings().then(setSettings).catch(() => {});
+    if (typeof api.primaryDatabaseStatus === "function") {
+      api.primaryDatabaseStatus()
+        .then((status) => {
+          if (status && !status.exists) setPrimarySetup({ path: status.path });
+        })
+        .catch(() => {});
+    }
   }, []);
 
   // A production build is just its version (plus the release build number when
@@ -242,7 +251,7 @@ function App() {
   // header action first clears whatever is open instead of acting behind it.
   const closeOverlays = () => {
     setHistoryEntry(null); setPalette(false); setForm(null); setTotpImport(null);
-    setTotpAdd(false); setTotpLocationOpen(false);
+    setTotpAdd(false); setTotpLocationOpen(false); setPrimarySetup(null);
     setGroupEditor(null); setDel(null); setHelp(false); setSettingsOpen(false);
     setThemeMenu(false); setSwitcher(false); setMetadataOpen(false);
     setNewDatabasePath(null);
@@ -270,7 +279,7 @@ function App() {
   useEffect(() => {
     if (startupLoaded.current) return;
     startupLoaded.current = true;
-    api.listDatabases().then((vs) => {
+    api.listDatabases().then(async (vs) => {
       const mapped = (vs || []).map(withViewState);
       setDatabases(mapped);
       if (!mapped.length) {
@@ -278,13 +287,60 @@ function App() {
         setActiveId(null);
         return;
       }
+      const autoOpen = mapped.filter((v) => v.autoOpen);
+      if (autoOpen.length) {
+        const focus = autoOpen.find((v) => v.primary) || autoOpen[0];
+        setActiveId(focus.id);
+        setCenterView("unlock");
+        setMobilePane("unlock");
+        setAutoUnlockId(null);
+        if (typeof api.autoOpenDatabases === "function") {
+          setAutoOpening(true);
+          try {
+            const results = await api.autoOpenDatabases();
+            if (results && results.length) {
+              const enriched = await Promise.all(results.map(async (item) => {
+                const [groups, metadata] = await Promise.all([
+                  api.listGroups(item.id).catch(() => []),
+                  api.getDatabaseMetadata(item.id).catch(() => null),
+                ]);
+                return { id: item.id, entries: item.entries || [], groups, metadata };
+              }));
+              setDatabases((current) => current.map((item) => {
+                const hit = enriched.find((entry) => entry.id === item.id);
+                if (!hit) return item;
+                const firstEntry = hit.entries[0];
+                return {
+                  ...item,
+                  locked: false,
+                  entries: hit.entries,
+                  groups: hit.groups,
+                  loaded: true,
+                  troveUuid: hit.metadata?.troveUuid || item.troveUuid || null,
+                  group: firstEntry?.groupPath || "__root",
+                  selId: firstEntry?.id || null,
+                };
+              }));
+              if (results.some((item) => item.id === focus.id)) {
+                setActiveId(focus.id);
+                setCenterView("database");
+                setMobilePane("list");
+              }
+            }
+          } catch (error) {
+            console.error("auto-open failed", error);
+          } finally {
+            setAutoOpening(false);
+          }
+        }
+        return;
+      }
       let lastId = null;
       try { lastId = localStorage.getItem(LAST_DATABASE_KEY); } catch (e) {}
       const saved = lastId ? mapped.find((v) => v.id === lastId) : null;
       const chosen = saved || mapped[0];
       setActiveId(chosen.id);
-      // No automatic launch prompt/auto-open: Home is the landing view and
-      // biometric unlock is only offered when the user opens a database.
+      // No automatic launch prompt unless a database was authorized for it.
       setAutoUnlockId(null);
     }).catch(() => {});
   }, []);
@@ -313,7 +369,8 @@ function App() {
         };
       }
     }
-    const fallback = databases.find((item) => !item.locked && !item.readOnly);
+    const fallback = databases.find((item) => item.primary && !item.locked && !item.readOnly)
+      || databases.find((item) => !item.locked && !item.readOnly);
     return fallback
       ? { databaseId: fallback.id, group: "2FA", configured: false, locked: false, readOnly: false }
       : null;
@@ -348,7 +405,7 @@ function App() {
   }, [filtered, selId, patch]);
 
   const selected = entries.find((e) => e.id === selId) || null;
-  const anyOverlay = palette || form || totpImport || totpAdd || totpLocationOpen || del || help || metadataOpen || historyEntry;
+  const anyOverlay = palette || form || totpImport || totpAdd || totpLocationOpen || primarySetup || del || help || metadataOpen || historyEntry;
 
   // ---- fetch secret detail (notes / custom fields / password) on selection ----
   // Re-runs on selection change AND when the selected entry's content changes:
@@ -728,6 +785,50 @@ function App() {
     flashPlain("Created " + dto.file);
   };
 
+  const setDatabaseAutoOpen = async (id, enabled) => {
+    const dto = await api.setDatabaseAutoOpen(id, enabled);
+    setDatabases((current) => current.map((item) => item.id === id
+      ? { ...item, autoOpen: dto && typeof dto.autoOpen === "boolean" ? dto.autoOpen : enabled }
+      : item));
+    flashPlain(enabled ? "Opens automatically at launch" : "Won't open automatically at launch");
+  };
+
+  const createPrimary = async (path, password) => {
+    const dto = await api.createDatabase(path, password);
+    let item = { ...withViewState(dto), primary: dto.primary !== false, autoOpen: dto.autoOpen !== false };
+    try {
+      const updated = await api.setDatabaseAutoOpen(dto.id, true);
+      if (updated) item = { ...item, ...updated, primary: updated.primary !== false, autoOpen: updated.autoOpen !== false };
+    } catch (e) {
+      console.warn("could not enable auto-open for the built-in database", e);
+    }
+    const currentSettings = settings || (await api.getSettings().catch(() => null));
+    if (typeof api.setTotpLocation === "function" && !(currentSettings && currentSettings.totpLocation)) {
+      try {
+        await api.setTotpLocation(dto.id, "2FA");
+        setSettings((current) => ({
+          ...(current || {}),
+          totpLocation: { databaseId: dto.id, group: "2FA" },
+        }));
+      } catch (e) {
+        console.warn("could not make the built-in database the default 2FA location", e);
+      }
+    }
+    try {
+      const [entries, groups] = await Promise.all([api.listEntries(dto.id), api.listGroups(dto.id)]);
+      item = { ...item, entries, groups, loaded: true, locked: false };
+    } catch (e) { /* the lazy loader will retry */ }
+    setDatabases((current) => current.some((v) => v.id === dto.id)
+      ? current.map((v) => (v.id === dto.id ? { ...v, ...item } : v))
+      : [...current, item]);
+    setActiveId(dto.id);
+    setCenterView("database");
+    setMobilePane("list");
+    setAutoUnlockId(null);
+    setPrimarySetup(null);
+    flashPlain("Built-in database created");
+  };
+
   const browseDatabase = async () => {
     let picked;
     try {
@@ -989,6 +1090,7 @@ function App() {
         if (palette) return setPalette(false);
         if (switcher) return setSwitcher(false);
         if (themeMenu) return setThemeMenu(false);
+        if (primarySetup) return setPrimarySetup(null);
         if (totpImport) return setTotpImport(null);
         if (totpLocationOpen) return setTotpLocationOpen(false);
         if (totpAdd) return setTotpAdd(false);
@@ -1224,7 +1326,21 @@ function App() {
           ) : centerView === "unlock" || database.locked ? (
             <>
               <div className="pane unlock-pane">
-                <Unlock key={database.id} database={database} hideTitle={isMobile} onUnlock={unlock} onReady={unlockReady} onChange={() => setSwitcher(true)} onTouchId={touchIdUnlock} onRemember={touchIdRemember} autoUnlock={autoUnlockId === database.id} onAutoUnlock={clearAutoUnlock} />
+                {autoOpening ? (
+                  <div className="unlock-desk embed">
+                    <div className="unlock-card">
+                      <div className="ul-head">
+                        <div className="ul-lock working"><Icon name="unlock" size={28} /></div>
+                        <div className="ul-text">
+                          <div className="ul-h">Opening {database.name}</div>
+                          <div className="ul-sub">Authenticating to open your authorized databases.</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <Unlock key={database.id} database={database} hideTitle={isMobile} onUnlock={unlock} onReady={unlockReady} onChange={() => setSwitcher(true)} onTouchId={touchIdUnlock} onRemember={touchIdRemember} onSetAutoOpen={setDatabaseAutoOpen} autoUnlock={autoUnlockId === database.id} onAutoUnlock={clearAutoUnlock} />
+                )}
               </div>
               <ResizeHandle
                 label="Resize detail"
@@ -1271,12 +1387,13 @@ function App() {
         {totpImport && <TotpImportModal entry={totpImport} onClose={() => setTotpImport(null)} onSave={saveTotpImport} />}
         {totpAdd && <TotpAddModal databases={databases} defaultLocation={totpLocation} onClose={() => setTotpAdd(false)} onSave={saveNewTotp} />}
         {totpLocationOpen && <TotpLocationModal databases={databases} location={totpLocation} onClose={() => setTotpLocationOpen(false)} onSave={saveTotpLocation} />}
+        {primarySetup && <PrimarySetupModal path={primarySetup.path} onClose={() => setPrimarySetup(null)} onCreate={createPrimary} />}
         {groupEditor && <EditFolderModal group={groupEditor} entries={entries} databaseId={database?.id} onClose={() => setGroupEditor(null)} onSave={saveGroupTags} onDelete={deleteFolder} />}
         {del && <ConfirmDelete entry={del} onCancel={() => setDel(null)} onConfirm={doDelete} />}
         {help && <HelpModal onClose={() => setHelp(false)} />}
         {settingsOpen && settings && <SettingsModal settings={settings} onChange={saveSettings} onClose={() => setSettingsOpen(false)} theme={theme} onTheme={setTheme} />}
         {themeMenu && <ThemeMenu theme={theme} accent={accent} onTheme={setTheme} onAccent={setAccent} onClose={() => setThemeMenu(false)} />}
-        {switcher && <DatabaseSwitcher databases={databases} activeId={activeId} onSwitch={switchDatabase} onSave={saveDatabase} onRemove={removeDatabase} onOpenNew={openDatabasePicker} onNewDatabase={newDatabase} onClose={() => setSwitcher(false)} />}
+        {switcher && <DatabaseSwitcher databases={databases} activeId={activeId} onSwitch={switchDatabase} onSave={saveDatabase} onRemove={removeDatabase} onSetAutoOpen={setDatabaseAutoOpen} onOpenNew={openDatabasePicker} onNewDatabase={newDatabase} onClose={() => setSwitcher(false)} />}
         {metadataOpen && !database.locked && <DatabaseMetadataModal databaseId={database.id} databaseName={database.name} onClose={() => setMetadataOpen(false)} onSaved={(metadata) => { patch({ troveUuid: metadata?.troveUuid || null }); flashPlain("Database metadata saved"); }} />}
         {newDatabasePath && <NewDatabaseModal path={newDatabasePath} onCreate={createDatabase} onClose={() => setNewDatabasePath(null)} />}
 

@@ -49,6 +49,9 @@ const SETTINGS_FILE: &str = "settings.json";
 
 const FAVORITE_TAG: &str = "Favorite";
 const OTP_FIELD: &str = "otp";
+/// Built-in database kept in the app's own data directory.
+const PRIMARY_DATABASE_FILE: &str = "Trove.kdbx";
+const PRIMARY_DATABASE_NAME: &str = "Trove";
 
 // --- state -----------------------------------------------------------------
 
@@ -80,6 +83,11 @@ pub struct RegisteredDatabase {
     /// Opened in place on iOS and kept by a bookmark: listed even while iCloud
     /// has not brought the file down yet, since it still exists, just not here.
     pub in_place: bool,
+    /// This device is authorized to reopen the database with biometric unlock
+    /// when Trove starts.
+    pub auto_open: bool,
+    /// True for Trove's built-in primary database.
+    pub primary: bool,
 }
 
 impl RegisteredDatabase {
@@ -94,6 +102,8 @@ impl RegisteredDatabase {
             keys_expire_at: None,
             write_ms: None,
             in_place: false,
+            auto_open: false,
+            primary: false,
         }
     }
 }
@@ -213,6 +223,9 @@ struct RecentEntry {
     /// only where it was last time. Absent on desktop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bookmark: Option<String>,
+    /// Authorized on this device to reopen automatically at launch.
+    #[serde(default)]
+    auto_open: bool,
 }
 
 /// Where a remembered database is now.
@@ -293,6 +306,13 @@ pub struct BiometricDto {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PrimaryDatabaseStatusDto {
+    pub path: String,
+    pub exists: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DatabaseDto {
     pub id: String,
     pub name: String,
@@ -309,6 +329,10 @@ pub struct DatabaseDto {
     /// When the soonest-expiring forwarded key drops out of the agent, in unix
     /// seconds. `null` when nothing expires — the UI shows a countdown from it.
     pub keys_expire_at: Option<u64>,
+    /// Authorized on this device to reopen automatically at launch.
+    pub auto_open: bool,
+    /// Trove's built-in database, stored in the app's own data directory.
+    pub primary: bool,
 }
 
 /// Non-secret view of an entry, safe to render in a list. Carries a strength
@@ -500,6 +524,12 @@ fn canonicalize(path: &str) -> PathBuf {
     std::fs::canonicalize(&p).unwrap_or_else(|_| absolute(&p))
 }
 
+/// Canonicalize an existing-or-not path for comparisons. Falls back to making
+/// it absolute when the file does not exist yet.
+fn canonical_path(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| absolute(path))
+}
+
 /// Make `p` absolute without requiring it to exist (join the cwd if relative).
 fn absolute(p: &Path) -> PathBuf {
     if p.is_absolute() {
@@ -537,6 +567,8 @@ fn database_dto(id: &str, rv: &RegisteredDatabase) -> DatabaseDto {
         read_only: database_is_read_only(&rv.path),
         agent_keys: rv.exported_keys.len(),
         keys_expire_at: rv.keys_expire_at,
+        auto_open: rv.auto_open,
+        primary: rv.primary,
     }
 }
 
@@ -625,6 +657,15 @@ fn recents_path(app: &AppHandle) -> Result<PathBuf, String> {
         .app_config_dir()
         .map_err(|e| format!("resolving app config dir: {e}"))?;
     Ok(dir.join(RECENTS_FILE))
+}
+
+/// Location of Trove's built-in primary database (app data directory).
+fn primary_database_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("resolving app config dir: {e}"))?;
+    Ok(dir.join(PRIMARY_DATABASE_FILE))
 }
 
 fn load_recents(app: &AppHandle) -> Vec<RecentEntry> {
@@ -842,6 +883,7 @@ fn persist_recent(
     name: &str,
     trove_uuid: Option<Option<&str>>,
     bookmark: Option<String>,
+    auto_open: Option<bool>,
 ) -> Result<(), String> {
     let cpath = canonical.to_string_lossy().into_owned();
     let mut recents = load_recents(app);
@@ -853,13 +895,30 @@ fn persist_recent(
         if bookmark.is_some() {
             existing.bookmark = bookmark;
         }
+        if let Some(auto_open) = auto_open {
+            existing.auto_open = auto_open;
+        }
     } else {
         recents.push(RecentEntry {
             path: cpath,
             name: name.to_string(),
             trove_uuid: trove_uuid.flatten().map(str::to_string),
             bookmark,
+            auto_open: auto_open.unwrap_or(false),
         });
+    }
+    save_recents(app, &recents)
+}
+
+/// Remember the per-device auto-open authorization for a database file.
+fn set_recent_auto_open(app: &AppHandle, path: &Path, auto_open: bool) -> Result<(), String> {
+    let cpath = canonical_path(path);
+    let mut recents = load_recents(app);
+    if let Some(entry) = recents
+        .iter_mut()
+        .find(|r| canonical_path(Path::new(&r.path)) == cpath)
+    {
+        entry.auto_open = auto_open;
     }
     save_recents(app, &recents)
 }
@@ -881,6 +940,7 @@ fn cache_database_uuid(
         &database.path,
         &database.name,
         Some(trove_uuid.as_deref()),
+        None,
         None,
     )
 }
@@ -1617,6 +1677,16 @@ fn apply_delete(database: &mut Database, eid: &EntryId) -> Result<(), String> {
 
 // --- commands: database lifecycle ---------------------------------------------
 
+/// Where Trove's built-in primary database lives, and whether it exists yet.
+#[tauri::command]
+pub fn primary_database_status(app: AppHandle) -> Result<PrimaryDatabaseStatusDto, String> {
+    let path = primary_database_path(&app)?;
+    Ok(PrimaryDatabaseStatusDto {
+        exists: path.is_file(),
+        path: path.to_string_lossy().into_owned(),
+    })
+}
+
 /// All registered databases whose file still exists on disk. Syncs persisted
 /// recents into state (as locked) first, so this is safe to call on startup.
 #[tauri::command]
@@ -1626,8 +1696,27 @@ pub fn list_databases(
 ) -> Result<Vec<DatabaseDto>, String> {
     let mut guard = state.lock().map_err(poisoned)?;
     let mut recents = load_recents(&app);
+    let primary_path = primary_database_path(&app)
+        .map(|path| canonical_path(&path))
+        .ok();
     let home = ios_files::container_home();
     let mut moved = false;
+    if let Some(primary) = &primary_path {
+        if primary.exists()
+            && !recents
+                .iter()
+                .any(|recent| canonical_path(Path::new(&recent.path)) == *primary)
+        {
+            recents.push(RecentEntry {
+                path: primary.to_string_lossy().into_owned(),
+                name: PRIMARY_DATABASE_NAME.to_string(),
+                trove_uuid: None,
+                bookmark: None,
+                auto_open: true,
+            });
+            moved = true;
+        }
+    }
     for r in recents.iter_mut() {
         let located = locate_recent(r, home.as_deref(), ios_files::resolve);
         let cpath = located.path;
@@ -1647,6 +1736,7 @@ pub fn list_databases(
             moved = true;
         }
         let id = database_id_for(&cpath);
+        let is_primary = primary_path.as_deref() == Some(cpath.as_path());
         // Route startup hydration through the same collision check as
         // register/create so the behaviour is consistent. On a genuine
         // (1-in-2^64) FNV id collision with a *different* path there is no id
@@ -1655,10 +1745,12 @@ pub fn list_databases(
         // blank the whole switcher), yet a dropped database should be diagnosable.
         match ensure_no_id_collision(&guard, &id, &cpath) {
             Ok(true) => {
-                if let Some(trove_uuid) = &r.trove_uuid {
-                    if let Some(database) = guard.databases.get_mut(&id) {
+                if let Some(database) = guard.databases.get_mut(&id) {
+                    if let Some(trove_uuid) = &r.trove_uuid {
                         database.trove_uuid = Some(trove_uuid.clone());
                     }
+                    database.auto_open = r.auto_open;
+                    database.primary = is_primary;
                 }
                 continue;
             }
@@ -1667,6 +1759,8 @@ pub fn list_databases(
                     let mut database = RegisteredDatabase::new(cpath, r.name.clone());
                     database.trove_uuid = r.trove_uuid.clone();
                     database.in_place = located.in_place;
+                    database.auto_open = r.auto_open;
+                    database.primary = is_primary;
                     database
                 });
             }
@@ -1706,6 +1800,9 @@ pub fn register_database(
     let bookmark = take_bookmark(&cpath);
     let id = database_id_for(&cpath);
     let name = database_name(&cpath);
+    let is_primary = primary_database_path(&app)
+        .map(|path| canonical_path(&path) == cpath)
+        .unwrap_or(false);
     {
         let mut guard = state.lock().map_err(poisoned)?;
         if ensure_no_id_collision(&guard, &id, &cpath)? {
@@ -1718,9 +1815,18 @@ pub fn register_database(
         }
         let mut registered = RegisteredDatabase::new(cpath.clone(), name.clone());
         registered.in_place = bookmark.is_some();
+        registered.primary = is_primary;
+        registered.auto_open = is_primary;
         guard.databases.insert(id.clone(), registered);
     }
-    persist_recent(&app, &cpath, &name, None, bookmark)?;
+    persist_recent(
+        &app,
+        &cpath,
+        &name,
+        None,
+        bookmark,
+        if is_primary { Some(true) } else { None },
+    )?;
     let guard = state.lock().map_err(poisoned)?;
     let rv = guard
         .databases
@@ -1749,11 +1855,20 @@ pub fn create_database(
         std::fs::remove_file(&target)
             .map_err(|e| format!("removing the empty placeholder {}: {e}", target.display()))?;
     }
+    if let Some(parent) = target.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("creating the database's folder {}: {e}", parent.display()))?;
+        }
+    }
     let database = Database::create(&target, &password).map_err(|e| e.to_string())?;
     let cpath = std::fs::canonicalize(&target).unwrap_or(target);
     let bookmark = take_bookmark(&cpath);
     let id = database_id_for(&cpath);
     let name = database_name(&cpath);
+    let is_primary = primary_database_path(&app)
+        .map(|path| canonical_path(&path) == cpath)
+        .unwrap_or(false);
     {
         let mut guard = state.lock().map_err(poisoned)?;
         // Refuse to overwrite a *different* database that hashes to the same id.
@@ -1763,10 +1878,19 @@ pub fn create_database(
             let mut rv = RegisteredDatabase::new(cpath.clone(), name.clone());
             rv.database = Some(database);
             rv.in_place = bookmark.is_some();
+            rv.primary = is_primary;
+            rv.auto_open = is_primary;
             rv
         });
     }
-    persist_recent(&app, &cpath, &name, None, bookmark)?;
+    persist_recent(
+        &app,
+        &cpath,
+        &name,
+        None,
+        bookmark,
+        if is_primary { Some(true) } else { None },
+    )?;
     let guard = state.lock().map_err(poisoned)?;
     let rv = guard
         .databases
@@ -1813,18 +1937,127 @@ pub async fn biometric_status(
     })
 }
 
+/// Authorize or revoke a database's automatic reopening on this device.
+///
+/// Enabling enrolls the database's current master password for biometric
+/// unlock when it is already open; a locked database must already have a
+/// stored password. Disabling only clears the auto-open flag (the remembered
+/// password stays available for explicit biometric unlock).
+#[tauri::command]
+pub async fn set_database_auto_open(
+    app: AppHandle,
+    id: String,
+    enabled: bool,
+) -> Result<DatabaseDto, String> {
+    let state = app.state::<DatabaseState>();
+    let (path, password) = {
+        let guard = state.lock().map_err(poisoned)?;
+        let rv = guard
+            .databases
+            .get(&id)
+            .ok_or_else(|| "database is not registered".to_string())?;
+        let password = rv
+            .database
+            .as_ref()
+            .map(|database| database.current_password().to_string());
+        (rv.path.clone(), password)
+    };
+    if enabled {
+        if let Some(password) = password {
+            if biometric::available() {
+                let enroll_path = path.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    biometric::enroll(&enroll_path, &password)
+                })
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
+            }
+        } else {
+            let check_path = path.clone();
+            let enrolled =
+                tauri::async_runtime::spawn_blocking(move || biometric::is_enrolled(&check_path))
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .map_err(|e| e.to_string())?;
+            if !enrolled {
+                return Err(
+                    "Unlock this database once before opening it automatically at launch".into(),
+                );
+            }
+        }
+    }
+    let dto = {
+        let mut guard = state.lock().map_err(poisoned)?;
+        let rv = guard
+            .databases
+            .get_mut(&id)
+            .ok_or_else(|| "database is not registered".to_string())?;
+        rv.auto_open = enabled;
+        database_dto(&id, rv)
+    };
+    set_recent_auto_open(&app, &path, enabled)?;
+    Ok(dto)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoUnlockedDto {
+    pub id: String,
+    pub entries: Vec<EntryDto>,
+}
+
+/// Reopen every database authorized for auto-open on this device, using one
+/// biometric authentication for them all. Returns `None` when authentication
+/// was cancelled or biometric unlock is unavailable, leaving the databases
+/// locked for the normal password/Touch ID screen.
+#[tauri::command]
+pub async fn auto_open_databases(app: AppHandle) -> Result<Option<Vec<AutoUnlockedDto>>, String> {
+    let candidates: Vec<(String, PathBuf)> = {
+        let state = app.state::<DatabaseState>();
+        let guard = state.lock().map_err(poisoned)?;
+        guard
+            .databases
+            .iter()
+            .filter(|(_, rv)| rv.auto_open && rv.database.is_none())
+            .map(|(id, rv)| (id.clone(), rv.path.clone()))
+            .collect()
+    };
+    if candidates.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    let paths: Vec<PathBuf> = candidates.iter().map(|(_, path)| path.clone()).collect();
+    let passwords =
+        tauri::async_runtime::spawn_blocking(move || biometric::unlock_many(&paths, "open Trove"))
+            .await
+            .map_err(|e| format!("biometric task failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+    let Some(passwords) = passwords else {
+        return Ok(None);
+    };
+    let mut unlocked = Vec::new();
+    for (id, path) in candidates {
+        if let Some(password) = passwords.get(&path) {
+            match unlock_database_with_password(app.clone(), id.clone(), password.clone()).await {
+                Ok(entries) => unlocked.push(AutoUnlockedDto { id, entries }),
+                Err(e) => eprintln!("trove: auto-open failed for {id}: {e}"),
+            }
+        }
+    }
+    Ok(Some(unlocked))
+}
+
 /// Unlock with a fingerprint instead of a typed password.
 ///
 /// Returns `Ok(None)` when the prompt was cancelled or nothing is stored —
 /// both are ordinary outcomes that leave the password field waiting, not
 /// errors to put in front of someone.
 #[tauri::command]
-pub async fn biometric_unlock(
-    app: AppHandle,
-    id: String,
-    state: State<'_, DatabaseState>,
-) -> Result<Option<Vec<EntryDto>>, String> {
-    let path = database_path(&id, &state)?;
+pub async fn biometric_unlock(app: AppHandle, id: String) -> Result<Option<Vec<EntryDto>>, String> {
+    let path = {
+        let state = app.state::<DatabaseState>();
+        database_path(&id, &state)?
+    };
     let name = path
         .file_stem()
         .map(|s: &std::ffi::OsStr| s.to_string_lossy().to_string())
@@ -1843,7 +2076,9 @@ pub async fn biometric_unlock(
     let Some(password) = password else {
         return Ok(None);
     };
-    unlock_database(app, id, password, state).await.map(Some)
+    unlock_database_with_password(app, id, password)
+        .await
+        .map(Some)
 }
 
 /// Remember this database's password for Touch ID.
@@ -1882,7 +2117,14 @@ pub async fn unlock_database(
     app: AppHandle,
     id: String,
     password: String,
-    state: State<'_, DatabaseState>,
+) -> Result<Vec<EntryDto>, String> {
+    unlock_database_with_password(app, id, password).await
+}
+
+async fn unlock_database_with_password(
+    app: AppHandle,
+    id: String,
+    password: String,
 ) -> Result<Vec<EntryDto>, String> {
     // ASYNC ON PURPOSE. A synchronous #[tauri::command] runs on the MAIN
     // thread, and unlock is the heaviest thing this app does: an Argon2 KDF by
@@ -1892,6 +2134,7 @@ pub async fn unlock_database(
     // command behind it too. So: never hold the lock across an await, and keep
     // the CPU-bound open off the runtime's own threads.
     let path = {
+        let state = app.state::<DatabaseState>();
         let guard = state.lock().map_err(poisoned)?;
         guard
             .databases
@@ -1972,6 +2215,7 @@ pub async fn unlock_database(
     }
 
     {
+        let state = app.state::<DatabaseState>();
         let mut guard = state.lock().map_err(poisoned)?;
         let rv = guard
             .databases
@@ -3454,6 +3698,7 @@ mod tests {
             name: "vault".to_string(),
             trove_uuid: None,
             bookmark: bookmark.map(|b| BASE64.encode(b)),
+            auto_open: false,
         }
     }
 

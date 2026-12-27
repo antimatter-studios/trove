@@ -24,6 +24,7 @@ beforeEach(() => {
   refreshError = false;
   invoke.mockImplementation(async (command, args) => {
     switch (command) {
+      case 'primary_database_status': return { path: '/app/Trove.kdbx', exists: true };
       case 'list_databases': return databases;
       case 'list_entries':
         if (refreshError) throw new Error('refresh unavailable');
