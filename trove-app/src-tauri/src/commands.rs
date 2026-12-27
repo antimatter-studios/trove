@@ -35,9 +35,11 @@ use zxcvbn::zxcvbn;
 
 mod lifecycle;
 mod revisions;
+mod sync_edges;
 mod totp_import;
 pub use lifecycle::*;
 pub use revisions::*;
+pub use sync_edges::*;
 pub use totp_import::*;
 
 /// Basename of the JSON file (in the app config dir) that persists the
@@ -148,6 +150,9 @@ pub struct Settings {
     /// `None` means no default has been chosen yet; the page suggests `2FA` in
     /// the first unlocked writable database and persists it on first add.
     pub totp_location: Option<TotpLocation>,
+    /// Configured sync links between databases, with per-folder rules.
+    #[serde(default)]
+    pub sync_edges: Vec<SyncEdge>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -194,6 +199,7 @@ impl Default for Settings {
             materialize: false,
             idle_lock_minutes: 5,
             totp_location: None,
+            sync_edges: Vec::new(),
         }
     }
 }

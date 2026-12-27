@@ -2,6 +2,7 @@ import React from 'react';
 import * as api from './api.js';
 import { Icon } from './icons.jsx';
 import { compareEntries, linkedDatabases, revisionDiff } from './revisions.js';
+import { SyncLinks } from './SyncLinks.jsx';
 
 function versionLabel(version) {
   const date = version.modified ? new Date(version.modified).toLocaleString() : 'Unknown date';
@@ -107,9 +108,10 @@ export function EntryHistoryModal({ database, entry, onClose, onSaved }) {
   </div>;
 }
 
-export function DatabaseSync({ database, databases, onSaved, onRefreshed, appActions }) {
+export function DatabaseSync({ database, databases, onSaved, onRefreshed, appActions, settings, onSaveSettings, onSyncEdges }) {
   const refreshedRef = React.useRef(onRefreshed);
   refreshedRef.current = onRefreshed;
+  const [tab, setTab] = React.useState("compare");
   const peers = linkedDatabases(database, databases);
   const [peerId, setPeerId] = React.useState(null);
   const peer = peers.find((candidate) => candidate.id === peerId) || peers[0];
@@ -156,22 +158,41 @@ export function DatabaseSync({ database, databases, onSaved, onRefreshed, appAct
   const selected = rows.find((row) => row.id === selectedId) || rows[0];
   return <div className="pane database-sync">
     <div className="detail-bar">{appActions}</div>
-    <header className="sync-header"><h2>Database Sync</h2><p>Compare linked copies. Choose the whole entry version you want; nothing changes until you apply it.</p>
-      {peer && <label>Compare with<select className="inp" aria-label="Linked database" value={peer.id} onChange={(event) => { setPeerId(event.target.value); setSelectedId(null); }}>
+    <header className="sync-header">
+      <h2>Database Sync</h2>
+      <p>{tab === "links"
+        ? "Sync selected folders between databases. Configure where data goes and whether it flows one way or both."
+        : "Compare linked copies. Choose the whole entry version you want; nothing changes until you apply it."}</p>
+      <div className="seg sync-tabs" role="group" aria-label="Database Sync view">
+        <button type="button" className={tab === "compare" ? "on" : ""} aria-pressed={tab === "compare"} onClick={() => setTab("compare")}>Compare copies</button>
+        <button type="button" className={tab === "links" ? "on" : ""} aria-pressed={tab === "links"} onClick={() => setTab("links")}>Sync links</button>
+      </div>
+      {tab === "compare" && peer && <label>Compare with<select className="inp" aria-label="Linked database" value={peer.id} onChange={(event) => { setPeerId(event.target.value); setSelectedId(null); }}>
         {peers.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.path}</option>)}
       </select></label>}
-      <label><input type="checkbox" checked={showMatching} onChange={(event) => setShowMatching(event.target.checked)} /> Show matching entries and their history</label>
-      <button className="btn-ghost" onClick={() => setReload((value) => value + 1)}>Refresh comparison</button>
+      {tab === "compare" && <label><input type="checkbox" checked={showMatching} onChange={(event) => setShowMatching(event.target.checked)} /> Show matching entries and their history</label>}
+      {tab === "compare" && <button className="btn-ghost" onClick={() => setReload((value) => value + 1)}>Refresh comparison</button>}
     </header>
-    {!peer && <p className="revision-empty">Unlock another database with the same Trove database UUID to compare copies.</p>}
-    {error && <p role="alert" className="revision-error">{error}</p>}
-    {peer && !entries && !error && <p role="status" className="revision-empty">Comparing entries…</p>}
-    {entries && <div className="sync-body">
-      <nav className="sync-entries" aria-label="Entry differences"><p>{rows.length} {showMatching ? 'entries' : 'different entries'}</p>
-        {!rows.length && <p>No entry content differences.</p>}
-        {rows.map((row) => <button key={row.id} className={'sync-entry' + (selected?.id === row.id ? ' selected' : '')} onClick={() => setSelectedId(row.id)}><strong>{row.title}</strong><span>{row.status}</span><span title={(row.left || row.right).path}>{(row.left || row.right).path}</span></button>)}
-      </nav>
-      {selected && <div className="sync-review"><h3>{selected.title}</h3><RevisionComparison key={`${database.id}:${peer.id}:${selected.id}:${selected.left?.token}:${selected.right?.token}:${reload}`} database={database} otherDatabase={peer} entryId={selected.id} leftExists={!!selected.left} rightExists={!!selected.right} onSaved={async (id) => { await onSaved?.(id); setReload((value) => value + 1); }} /></div>}
-    </div>}
+    {tab === "links" ? (
+      <SyncLinks
+        databases={databases}
+        settings={settings}
+        onSaveSettings={onSaveSettings}
+        onSyncEdges={onSyncEdges}
+      />
+    ) : (
+      <>
+        {!peer && <p className="revision-empty">Unlock another database with the same Trove database UUID to compare copies.</p>}
+        {error && <p role="alert" className="revision-error">{error}</p>}
+        {peer && !entries && !error && <p role="status" className="revision-empty">Comparing entries…</p>}
+        {entries && <div className="sync-body">
+          <nav className="sync-entries" aria-label="Entry differences"><p>{rows.length} {showMatching ? 'entries' : 'different entries'}</p>
+            {!rows.length && <p>No entry content differences.</p>}
+            {rows.map((row) => <button key={row.id} className={'sync-entry' + (selected?.id === row.id ? ' selected' : '')} onClick={() => setSelectedId(row.id)}><strong>{row.title}</strong><span>{row.status}</span><span title={(row.left || row.right).path}>{(row.left || row.right).path}</span></button>)}
+          </nav>
+          {selected && <div className="sync-review"><h3>{selected.title}</h3><RevisionComparison key={`${database.id}:${peer.id}:${selected.id}:${selected.left?.token}:${selected.right?.token}:${reload}`} database={database} otherDatabase={peer} entryId={selected.id} leftExists={!!selected.left} rightExists={!!selected.right} onSaved={async (id) => { await onSaved?.(id); setReload((value) => value + 1); }} /></div>}
+        </div>}
+      </>
+    )}
   </div>;
 }

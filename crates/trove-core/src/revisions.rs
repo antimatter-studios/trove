@@ -34,6 +34,15 @@ pub struct EntryVersion {
     recycled: bool,
 }
 
+impl EntryVersion {
+    /// Choose the group path used when the target entry has to be created or
+    /// restored from the recycle bin. An existing active target keeps its
+    /// folder unless the caller moves it afterwards.
+    pub fn set_group(&mut self, group: Vec<String>) {
+        self.group = group;
+    }
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

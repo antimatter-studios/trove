@@ -268,7 +268,9 @@ function App() {
   // adds/removes the key in the running agent, then hands back a fresh list.
   const saveSettings = useCallback((next) => {
     setSettings(next);
-    api.setSettings(next).catch((e) => console.error("settings save failed", e));
+    const saving = api.setSettings(next);
+    saving.catch((e) => console.error("settings save failed", e));
+    return saving;
   }, []);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem("trove.theme", theme); } catch (e) {} }, [theme]);
@@ -713,6 +715,54 @@ function App() {
     await revisionRefreshed(id);
     flashPlain("Entry version saved to " + (databases.find((item) => item.id === id)?.path || database.path));
   };
+  const runSyncEdges = async (edgeIds) => {
+    const reports = await api.runSyncEdges(edgeIds);
+    const changed = new Set();
+    for (const report of reports || []) {
+      for (const id of report.changedDatabases || []) changed.add(id);
+    }
+    for (const id of changed) {
+      try { await revisionRefreshed(id); } catch (e) { console.error("refreshing synced database failed", e); }
+    }
+    const totals = { copied: 0, deleted: 0, moved: 0, conflicts: 0, errors: [] };
+    for (const report of reports || []) {
+      if (report.error) totals.errors.push(report.error);
+      for (const rule of report.rules || []) {
+        totals.copied += rule.copied || 0;
+        totals.deleted += rule.deleted || 0;
+        totals.moved += rule.moved || 0;
+        totals.conflicts += rule.conflicts || 0;
+      }
+    }
+    if (totals.errors.length) flashPlain("Sync failed: " + totals.errors[0]);
+    else if (totals.copied + totals.deleted + totals.moved > 0) {
+      flashPlain(`Synced: ${totals.copied} copied, ${totals.deleted} deleted${totals.conflicts ? `, ${totals.conflicts} conflict${totals.conflicts === 1 ? "" : "s"}` : ""}`);
+    }
+    return reports;
+  };
+  const autoSyncedRef = useRef(new Set());
+  useEffect(() => {
+    const edges = settings && Array.isArray(settings.syncEdges) ? settings.syncEdges : [];
+    if (!edges.length) return;
+    for (const edge of edges) {
+      const a = databases.find((item) => item.id === edge.databaseA);
+      const b = databases.find((item) => item.id === edge.databaseB);
+      if (!a || !b || a.locked || b.locked || !a.loaded || !b.loaded) {
+        autoSyncedRef.current.delete(edge.id);
+      }
+    }
+    const ready = edges.filter((edge) => {
+      if (edge.enabled === false || edge.autoSync === false) return false;
+      if (autoSyncedRef.current.has(edge.id)) return false;
+      const a = databases.find((item) => item.id === edge.databaseA);
+      const b = databases.find((item) => item.id === edge.databaseB);
+      return a && b && a.id !== b.id && !a.locked && !b.locked && a.loaded && b.loaded;
+    });
+    if (!ready.length) return;
+    ready.forEach((edge) => autoSyncedRef.current.add(edge.id));
+    runSyncEdges(ready.map((edge) => edge.id)).catch((e) => console.error("automatic sync failed", e));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings && settings.syncEdges, databases]);
   const saveTotpLocation = async (databaseId, group) => {
     const result = await api.setTotpLocation(databaseId, group);
     setSettings((current) => ({
@@ -1350,7 +1400,12 @@ function App() {
               <Detail databaseId={null} appActions={appActions} entry={null} notes="" fields={[]} password="" onCopy={() => {}} copiedKey={null} />
             </>
           ) : syncOpen ? (
-            <DatabaseSync key={database.id} database={database} databases={databases} onSaved={revisionSaved} onRefreshed={revisionRefreshed} appActions={appActions} />
+            <DatabaseSync
+              key={database.id} database={database} databases={databases}
+              onSaved={revisionSaved} onRefreshed={revisionRefreshed}
+              settings={settings} onSaveSettings={saveSettings} onSyncEdges={runSyncEdges}
+              appActions={appActions}
+            />
           ) : (
             <>
               <EntryList

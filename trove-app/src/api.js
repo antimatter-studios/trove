@@ -32,6 +32,11 @@ export function setDatabaseAutoOpen(id, enabled) {
   return invoke('set_database_auto_open', { id, enabled });
 }
 
+// run_sync_edges(edgeIds) -> [{ edgeId, changedDatabases, rules, error? }]
+export function runSyncEdges(edgeIds) {
+  return invoke('run_sync_edges', { edgeIds });
+}
+
 // auto_open_databases() -> [{ id, entries }] | null
 // One biometric challenge opens every database authorized for auto-open.
 export function autoOpenDatabases() {

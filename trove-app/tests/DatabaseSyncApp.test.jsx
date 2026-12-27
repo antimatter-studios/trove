@@ -13,15 +13,23 @@ import App from '../src/App.jsx';
 const databases = ['left', 'right'].map((id) => ({ id, path: `/${id}/same.kdbx`, name: 'same.kdbx', file: 'same.kdbx', locked: false, troveUuid: 'linked' }));
 const entry = { id: 'entry', title: 'Example', path: 'Example', group: [], groupPath: '', username: 'chris', url: '', entryType: 'login', modified: '2026-11-10T00:00:00Z', attachmentNames: [] };
 
+let settingsResponse;
+let syncReports;
+
 beforeEach(() => {
   vi.clearAllMocks();
+  settingsResponse = {};
+  syncReports = [];
   invoke.mockImplementation(async (command, args) => {
     switch (command) {
       case 'primary_database_status': return { path: '/app/Trove.kdbx', exists: true };
       case 'list_databases': return databases;
       case 'list_entries': return [entry];
+      case 'list_groups': return [];
       case 'get_entry_detail': return { notes: '', fields: [], password: 'hidden' };
-      case 'get_settings': return {};
+      case 'get_settings': return settingsResponse;
+      case 'set_settings': return;
+      case 'run_sync_edges': return syncReports;
       case 'build_info': return { version: 'test', buildNumber: '', mode: '', commit: '' };
       case 'database_changed_on_disk': return false;
       case 'list_revision_entries': return [{ id: entry.id, title: entry.title, path: entry.path, token: args.id }];
@@ -50,6 +58,19 @@ describe('database sync app navigation', () => {
     fireEvent.click(container.querySelector('.tree-row[data-path="__root"]'));
     expect(screen.queryByRole('heading', { name: 'Database Sync' })).not.toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Entry history' })).toBeInTheDocument();
+  });
+
+  it('runs enabled automatic sync links once both databases are unlocked', async () => {
+    settingsResponse = {
+      syncEdges: [{
+        id: 'e1', databaseA: 'left', databaseB: 'right', enabled: true, autoSync: true,
+        rules: [{ id: 'r1', groupA: '2FA', groupB: '2FA', direction: 'twoWay' }],
+      }],
+    };
+    syncReports = [{ edgeId: 'e1', changedDatabases: ['right'], rules: [{ ruleId: 'r1', copied: 1, deleted: 0, moved: 0, conflicts: 0 }] }];
+    render(<App />);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('run_sync_edges', { edgeIds: ['e1'] }));
+    expect(invoke.mock.calls.filter(([command]) => command === 'run_sync_edges')).toHaveLength(1);
   });
 
   it('applies through the real API wrapper and refreshes the database actually written', async () => {
