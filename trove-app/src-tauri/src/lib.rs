@@ -85,6 +85,7 @@ pub fn run() {
             commands::set_entry_totp,
             commands::add_totp_entry,
             commands::set_totp_location,
+            commands::run_sync_edges,
             commands::save_entry,
             commands::delete_entry,
             commands::drop_entry,
