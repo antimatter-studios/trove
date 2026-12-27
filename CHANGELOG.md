@@ -4,6 +4,21 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.12 — 2026-12-27
+
+**Sync links between databases, with per-folder rules and direction.** Database
+Sync gains a Sync links view: link two databases, add folder rules mapping a
+folder in one database to a folder in the other, and choose two-way, A to B
+only, or B to A only for each rule. Links can be enabled, synced automatically
+when both databases are open, or run on demand.
+
+One-way rules mirror the source folder into the target, including moving and
+removing entries so filtered data disappears from the target. Two-way rules
+merge edits, propagate deletions, and resolve conflicts by newest modification
+while keeping the other version in KDBX history. Circular graphs containing a
+one-way rule are detected and shown before saving. With no links configured,
+nothing changes. (#556)
+
 ## v0.32.11 — 2026-12-27
 
 **A built-in primary database, and authorized databases reopen with one
