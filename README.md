@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.32.11
+Trove now creates a built-in primary database in its app data on first launch and makes it the default home for 2FA codes. Databases can be authorized on each device to reopen automatically at launch: one Face ID / Touch ID prompt opens the built-in database and every other authorized database together, with a password fallback if biometry is cancelled or unavailable.
+
 ### v0.32.10
 The Two-Factor Authentication page can add codes directly: scan a QR image or paste an `otpauth://` URI, preview it, and store it as a normal KDBX entry with its protected `otp` URI, issuer title and account username in a default 2FA folder or a custom folder for that code alone. The default folder can be changed; moving it within a database moves the standalone 2FA entries from the old default folder into a new folder, while codes in custom folders or other databases stay put and still appear in the 2FA list.
 
@@ -453,6 +456,3 @@ On the iPhone, the header has even space above and below its row, so a pressed h
 
 ### v0.32.2
 On the iPhone, Home shows a Two-Factor Authentication section with the first three live one-time codes, each with its countdown and copy button, and a View all button for the full list; with no codes it says why. The New database and Open database buttons lay out icon and label on one row, the build version sits under Trove in the header, and the header icon matches the brand text's height.
-
-### v0.32.1
-Removing the last database from Home no longer opens the Open database modal automatically; the Home empty state stays until you open or create one. Otherwise unchanged from v0.32.0.

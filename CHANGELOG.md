@@ -4,6 +4,22 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.11 — 2026-12-27
+
+**A built-in primary database, and authorized databases reopen with one
+biometric unlock.** On first launch Trove creates its own `Trove.kdbx` in its
+app-data folder after you choose a master password. It is always available,
+becomes the default folder for two-factor codes, and is protected by the same
+KDBX encryption as any other database.
+
+Each database can be authorized on a given device to open automatically when
+Trove starts. Enabling it stores the database's master password behind Face ID
+or Touch ID. At launch Trove asks for biometrics once, then opens the built-in
+database together with every other authorized database on that device; if the
+prompt is cancelled or biometry is unavailable, it falls back to the unlock
+screen. The toggle is on the unlock screen, and in the database switcher for
+unlocked databases. (#554)
+
 ## v0.32.10 — 2026-12-20
 
 **Two-factor codes can be added directly from the Two-Factor Authentication
