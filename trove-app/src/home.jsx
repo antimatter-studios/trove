@@ -1,6 +1,7 @@
 import React from 'react';
 import { Icon, TYPE_ICON } from './icons.jsx';
 import { useTotp, formatTotpCode } from './totp.js';
+import { databaseLocation } from './databaseLabel.js';
 // Trove — Home landing view and the Two-Factor Authentication codes list.
 
 // How many live codes Home previews before "View all".
@@ -82,7 +83,7 @@ function Home({ databases, onOpenDatabase, onUnlockDatabase, onOpenTotp, onOpenE
                     </div>
                     <div className="home-db-meta">
                       <div className="home-db-name">{db.name}</div>
-                      <div className="home-db-path" title={db.path || db.file}>{db.path || db.file}</div>
+                      <div className="home-db-path" title={databaseLocation(db)}>{databaseLocation(db)}</div>
                     </div>
                     <span className={"home-db-state" + (db.readOnly ? " read-only" : locked ? " locked" : " unlocked")}>
                       {db.readOnly ? "Read only" : locked ? "Locked" : "Unlocked"}
@@ -276,7 +277,7 @@ function TwoFactorList({ databases, location, onAddCode, onChangeLocation, onOpe
                 <span className="home-db-icon"><Icon name="lock" size={18} /></span>
                 <div className="home-db-meta">
                   <div className="home-db-name">{db.name}</div>
-                  <div className="home-db-path" title={db.path || db.file}>{db.path || db.file}</div>
+                  <div className="home-db-path" title={databaseLocation(db)}>{databaseLocation(db)}</div>
                 </div>
                 <span className="home-db-state locked">Locked</span>
                 <button className="btn-accent home-db-action" onClick={() => onUnlockDatabase(db)}>
@@ -333,7 +334,7 @@ function OpenDatabasePane({ databases, mobile, onOpen, onBrowse, onNewDatabase }
                     </div>
                     <div className="home-db-meta">
                       <div className="home-db-name">{db.name}</div>
-                      <div className="home-db-path" title={db.path || db.file}>{db.path || db.file}</div>
+                      <div className="home-db-path" title={databaseLocation(db)}>{databaseLocation(db)}</div>
                     </div>
                     <span className={"home-db-state" + (db.readOnly ? " read-only" : locked ? " locked" : " unlocked")}>
                       {db.readOnly ? "Read only" : locked ? "Locked" : "Unlocked"}

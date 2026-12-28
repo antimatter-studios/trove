@@ -3,6 +3,7 @@ import * as api from './api.js';
 import { Icon } from './icons.jsx';
 import { compareEntries, linkedDatabases, revisionDiff } from './revisions.js';
 import { SyncLinks } from './SyncLinks.jsx';
+import { databaseLocation } from './databaseLabel.js';
 
 function versionLabel(version) {
   const date = version.modified ? new Date(version.modified).toLocaleString() : 'Unknown date';
@@ -73,8 +74,8 @@ export function RevisionComparison({ database, otherDatabase = database, entryId
           <button className="btn-ghost" onClick={() => setRevealed((value) => !value)}>{revealed ? 'Hide protected values' : 'Reveal protected values'}</button>
         </div>
         <div className="revision-sides">
-          <div><strong>This database</strong><div className="revision-path" title={database.path}>{database.path}</div>{versionSelect('Left', versions.left, leftIndex, setLeftIndex)}</div>
-          <div><strong>{sameDatabase ? 'Entry history' : 'Linked database'}</strong><div className="revision-path" title={otherDatabase.path}>{otherDatabase.path}</div>{versionSelect('Right', versions.right, rightIndex, setRightIndex)}</div>
+          <div><strong>This database</strong><div className="revision-path" title={databaseLocation(database)}>{databaseLocation(database)}</div>{versionSelect('Left', versions.left, leftIndex, setLeftIndex)}</div>
+          <div><strong>{sameDatabase ? 'Entry history' : 'Linked database'}</strong><div className="revision-path" title={databaseLocation(otherDatabase)}>{databaseLocation(otherDatabase)}</div>{versionSelect('Right', versions.right, rightIndex, setRightIndex)}</div>
         </div>
         <div className="revision-fields">
           {!visibleRows.length && <p className="revision-empty">{sameDatabase && versions.right.length === 1 ? 'No saved history for this entry yet.' : 'Selected versions have the same content.'}</p>}
@@ -90,7 +91,7 @@ export function RevisionComparison({ database, otherDatabase = database, entryId
         <p className="revision-note">Whole entry: fields, attachments and settings. Existing active entries stay in their folder. The previous version stays in history, subject to the target database’s history limits. {sameDatabase ? 'Restores the selected version as a new edit.' : 'Writes the chosen version to the opposite database; the source is not changed. An active source restores a recycled target into the source folder. Deletions are never propagated.'}</p>
         {database.readOnly && <p role="status">This database is read only. Its versions can still be copied to a writable linked database.</p>}
         {pending && <div role="alertdialog" aria-label="Confirm version choice" className="revision-confirm">
-          <strong>Apply the {pending} version to {sameDatabase ? 'this database' : 'the opposite database'}?</strong><div className="revision-path">{targetDatabase.path}</div>
+          <strong>Apply the {pending} version to {sameDatabase ? 'this database' : 'the opposite database'}?</strong><div className="revision-path">{databaseLocation(targetDatabase)}</div>
           <button className="btn-ghost" disabled={saving} onClick={() => setPending(null)}>Cancel</button>
           <button className="btn-accent" disabled={saving} onClick={apply}>{saving ? 'Saving…' : 'Apply version'}</button>
         </div>}
@@ -168,7 +169,7 @@ export function DatabaseSync({ database, databases, onSaved, onRefreshed, appAct
         <button type="button" className={tab === "links" ? "on" : ""} aria-pressed={tab === "links"} onClick={() => setTab("links")}>Sync links</button>
       </div>
       {tab === "compare" && peer && <label>Compare with<select className="inp" aria-label="Linked database" value={peer.id} onChange={(event) => { setPeerId(event.target.value); setSelectedId(null); }}>
-        {peers.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.path}</option>)}
+        {peers.map((candidate) => <option key={candidate.id} value={candidate.id}>{databaseLocation(candidate)}</option>)}
       </select></label>}
       {tab === "compare" && <label><input type="checkbox" checked={showMatching} onChange={(event) => setShowMatching(event.target.checked)} /> Show matching entries and their history</label>}
       {tab === "compare" && <button className="btn-ghost" onClick={() => setReload((value) => value + 1)}>Refresh comparison</button>}

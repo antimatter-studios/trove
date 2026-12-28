@@ -3,6 +3,7 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { listen } from '@tauri-apps/api/event';
 import { Icon } from './icons.jsx';
 import { buildTree, resolveEntryPath, isVisibleIn, recycleBinPath } from './tree.js';
+import { databaseHeading, databaseLocation } from './databaseLabel.js';
 import * as api from './api.js';
 import { Sidebar, EntryList, Detail } from './views.jsx';
 import { Home, TwoFactorList, MobileHeader, OpenDatabasePane } from './home.jsx';
@@ -713,7 +714,8 @@ function App() {
   };
   const revisionSaved = async (id = database.id) => {
     await revisionRefreshed(id);
-    flashPlain("Entry version saved to " + (databases.find((item) => item.id === id)?.path || database.path));
+    const target = databases.find((item) => item.id === id) || database;
+    flashPlain("Entry version saved to " + databaseLocation(target));
   };
   const runSyncEdges = async (edgeIds) => {
     const reports = await api.runSyncEdges(edgeIds);
@@ -781,7 +783,7 @@ function App() {
   const saveDatabase = async (id) => {
     const target = databaseStateRef.current.databases.find((item) => item.id === id);
     await api.saveDatabase(id);
-    flashPlain("Database saved: " + (target?.path || target?.file || id));
+    flashPlain("Database saved: " + (target ? databaseLocation(target) : id));
     try {
       const [entries, groups] = await Promise.all([api.listEntries(id), api.listGroups(id)]);
       setDatabases((current) => current.map((item) => item.id === id ? { ...item, entries, groups } : item));
@@ -809,7 +811,7 @@ function App() {
       // force the database picker open: Home is always the landing overview.
       setSwitcher(false); setCenterView("home"); setMobilePane("home");
     }
-    flashPlain("Removed from Trove; file kept: " + (removed?.path || removed?.file || id));
+    flashPlain("Removed from Trove; file kept: " + (removed ? databaseLocation(removed) : id));
   };
   // Native file dialog → register the picked .kdbx (locked) → switch to it.
   // Create: choose where the .kdbx goes, then set its master password. Split in
@@ -1214,8 +1216,8 @@ function App() {
           {/* Centre: which database you are looking at, of possibly several. */}
           <div className="win-title">
             <span className={"dot" + (database.readOnly ? " read-only" : locked ? " locked" : "")} />
-            <span className="win-database-name" title={database.path ? `${database.file} (${database.path})` : database.file}>
-              {database.file}{database.path ? ` (${database.path})` : ""}
+            <span className="win-database-name" title={databaseHeading(database)}>
+              {databaseHeading(database)}
             </span>
             {database.readOnly && <span className="win-read-only">READ ONLY</span>}
             {openCount > 1 && <span className="win-of"> · {openCount} open</span>}

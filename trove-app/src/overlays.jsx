@@ -4,6 +4,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { Icon, TYPE_ICON } from './icons.jsx';
 import * as api from './api.js';
 import { baseGroup, displayEntryPath, resolveEntryPath } from './tree.js';
+import { databaseLocation } from './databaseLabel.js';
 // Trove — overlays: unlock, command palette, entry form, toast, help
 
 /* ============ UNLOCK ============ */
@@ -226,7 +227,7 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, 
   // Split the path so the chip truncates the *directory* (ellipsis) while
   // always keeping the filename visible — right-truncating the whole path
   // would hide the .kdbx name, which is the part that identifies the database.
-  const fullPath = database.path || database.file || "";
+  const fullPath = databaseLocation(database);
   const lastSlash = fullPath.lastIndexOf("/");
   const pathDir = lastSlash > 0 ? fullPath.slice(0, lastSlash) : "";
   const pathFile = lastSlash >= 0 ? fullPath.slice(lastSlash) : fullPath;
@@ -1625,7 +1626,7 @@ function DatabaseSwitcher({ databases, activeId, onSwitch, onSave, onRemove, onS
     try {
       await (action === "save" ? onSave : onRemove)(database.id);
     } catch (error) {
-      setError(`${action === "save" ? "Save" : "Remove"} failed for ${database.path || database.file}: ${String(error)}`);
+      setError(`${action === "save" ? "Save" : "Remove"} failed for ${databaseLocation(database)}: ${String(error)}`);
     } finally {
       busy.current = false;
       setPending(null);
@@ -1639,7 +1640,7 @@ function DatabaseSwitcher({ databases, activeId, onSwitch, onSave, onRemove, onS
     try {
       await onSetAutoOpen(database.id, !database.autoOpen);
     } catch (error) {
-      setError(`Auto-open failed for ${database.path || database.file}: ${String(error)}`);
+      setError(`Auto-open failed for ${databaseLocation(database)}: ${String(error)}`);
     } finally {
       busy.current = false;
       setPending(null);
@@ -1659,7 +1660,7 @@ function DatabaseSwitcher({ databases, activeId, onSwitch, onSave, onRemove, onS
   }
   const compareDatabases = (left, right) =>
     left.name.localeCompare(right.name, undefined, { sensitivity: "base" }) ||
-    (left.path || left.file).localeCompare(right.path || right.file, undefined, { sensitivity: "base" });
+    databaseLocation(left).localeCompare(databaseLocation(right), undefined, { sensitivity: "base" });
   const linkedGroups = [...linked.entries()].map(([uuid, copies]) => ({
     uuid,
     copies: copies.sort(compareDatabases),
@@ -1668,12 +1669,12 @@ function DatabaseSwitcher({ databases, activeId, onSwitch, onSave, onRemove, onS
   const ordered = [...linkedGroups.flatMap((group) => group.copies), ...unlinked];
   const shortcutIndex = new Map(ordered.map((database, index) => [database.id, index + 1]));
   const renderDatabase = (database) => (
-    <div key={database.id} role="group" aria-label={"Database " + (database.path || database.file)} className={"vrow database-option" + (database.id === activeId ? " on" : "")}>
+    <div key={database.id} role="group" aria-label={"Database " + databaseLocation(database)} className={"vrow database-option" + (database.id === activeId ? " on" : "")}>
       <button className="database-option-select" disabled={!!pending} onClick={() => { onSwitch(database.id); onClose(); }}>
         <span className={"vdot " + (database.readOnly ? "read-only" : database.locked ? "locked" : "unlocked")} title={database.readOnly ? "Read only" : database.locked ? "Locked" : "Unlocked"} />
         <span className="database-option-copy">
           <span className="vrn">{database.name}</span>
-          <span className="vrf" title={database.path || database.file}>{database.path || database.file}</span>
+          <span className="vrf" title={databaseLocation(database)}>{databaseLocation(database)}</span>
         </span>
         <span className="kbd">⌘{shortcutIndex.get(database.id)}</span>
       </button>
@@ -1681,7 +1682,7 @@ function DatabaseSwitcher({ databases, activeId, onSwitch, onSave, onRemove, onS
         {onSetAutoOpen && (
           <button
             className={"icon-btn database-action-btn" + (database.autoOpen ? " active" : "")}
-            aria-label={"Auto-open database " + (database.path || database.file)}
+            aria-label={"Auto-open database " + databaseLocation(database)}
             aria-pressed={!!database.autoOpen}
             aria-busy={pending?.id === database.id && pending.action === "auto"}
             disabled={!!pending || (!database.autoOpen && database.locked)}
@@ -1691,8 +1692,8 @@ function DatabaseSwitcher({ databases, activeId, onSwitch, onSave, onRemove, onS
             <Icon name={pending?.id === database.id && pending.action === "auto" ? "clock" : "fingerprint"} size={16} />
           </button>
         )}
-        <button className="icon-btn database-action-btn" aria-label={"Save database " + (database.path || database.file)} aria-busy={pending?.id === database.id && pending.action === "save"} disabled={!!pending || database.locked || database.readOnly} title={database.locked ? "Unlock this database to save" : database.readOnly ? "Read-only database" : "Save database to disk"} onClick={() => runAction("save", database)}><Icon name={pending?.id === database.id && pending.action === "save" ? "clock" : "save"} size={16} /></button>
-        <button className="icon-btn database-action-btn" aria-label={"Remove database " + (database.path || database.file)} aria-busy={pending?.id === database.id && pending.action === "remove"} disabled={!!pending || database.primary} title={database.primary ? "The built-in database stays in Trove" : "Close and remove from Trove; the database file is kept"} onClick={() => runAction("remove", database)}><Icon name={pending?.id === database.id && pending.action === "remove" ? "clock" : "x"} size={16} /></button>
+        <button className="icon-btn database-action-btn" aria-label={"Save database " + databaseLocation(database)} aria-busy={pending?.id === database.id && pending.action === "save"} disabled={!!pending || database.locked || database.readOnly} title={database.locked ? "Unlock this database to save" : database.readOnly ? "Read-only database" : "Save database to disk"} onClick={() => runAction("save", database)}><Icon name={pending?.id === database.id && pending.action === "save" ? "clock" : "save"} size={16} /></button>
+        <button className="icon-btn database-action-btn" aria-label={"Remove database " + databaseLocation(database)} aria-busy={pending?.id === database.id && pending.action === "remove"} disabled={!!pending || database.primary} title={database.primary ? "The built-in database stays in Trove" : "Close and remove from Trove; the database file is kept"} onClick={() => runAction("remove", database)}><Icon name={pending?.id === database.id && pending.action === "remove" ? "clock" : "x"} size={16} /></button>
       </div>
     </div>
   );
