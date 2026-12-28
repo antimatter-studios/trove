@@ -326,8 +326,15 @@ function App() {
               }));
               if (results.some((item) => item.id === focus.id)) {
                 setActiveId(focus.id);
-                setCenterView("database");
-                setMobilePane("list");
+                // The built-in database is the app's special home database: after
+                // Face ID / Touch ID opens it, stay on Home where its 2FA codes are.
+                if (focus.primary) {
+                  setCenterView("home");
+                  setMobilePane("home");
+                } else {
+                  setCenterView("database");
+                  setMobilePane("list");
+                }
               }
             }
           } catch (error) {
@@ -654,8 +661,15 @@ function App() {
     const firstEntry = list[0];
     patch({ locked: false, troveUuid: metadata?.troveUuid || null, entries: list, groups, loaded: true, group: firstEntry?.groupPath || "__root", selId: firstEntry?.id || null });
     setAutoUnlockId(null);
-    setCenterView("database");
-    setMobilePane("list");
+    // Unlocking the built-in database lands on Home: it is the app's own
+    // database, and Home shows its 2FA codes and database card.
+    if (database.primary) {
+      setCenterView("home");
+      setMobilePane("home");
+    } else {
+      setCenterView("database");
+      setMobilePane("list");
+    }
   };
   const openDatabaseFromHome = (target) => {
     if (!target) return;
