@@ -4,6 +4,13 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.15 — 2026-12-28
+
+**On phones, databases with no subfolders skip the redundant Folders screen.**
+Opening one now goes straight to its entry list, with the database name in the
+navigation bar instead of a folder button that only led to a lone Root row.
+Databases with real subfolders keep the folder chooser. (#571)
+
 ## v0.32.14 — 2026-12-28
 
 **The built-in database shows "Built-in database" instead of its app-data
