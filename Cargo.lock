@@ -174,6 +174,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "022dfe9eb35f19ebbcb51e0b40a5ab759f46ad60cadf7297e0bd085afb50e076"
 
 [[package]]
+name = "base32"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54ba7e3f7e6b28ab7c850f6f890ecc78e3eb61e8a637a3b9665b9ede37b293e6"
+
+[[package]]
 name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1360,7 +1366,7 @@ version = "0.17.0"
 source = "git+https://github.com/antimatter-studios/keepass-rs?tag=trove-v0.17.0-fix-entry-fields-after-other-elements.1#3bfc93dcd8f61ea2f4e5de25a55d3343113dd46a"
 dependencies = [
  "aes",
- "base32",
+ "base32 0.5.1",
  "base64 0.23.1",
  "block-modes",
  "byteorder",
@@ -2714,7 +2720,7 @@ dependencies = [
 name = "trove-core"
 version = "0.32.16"
 dependencies = [
- "base32",
+ "base32 1.0.0",
  "chrono",
  "hmac 0.13.0",
  "keepass",
