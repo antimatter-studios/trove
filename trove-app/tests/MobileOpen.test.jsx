@@ -171,6 +171,22 @@ describe('phone layout', () => {
     expect(container.querySelector('.pane.home')).toBeTruthy();
   });
 
+  it('skips the Folders screen when a database has no subfolders', async () => {
+    setMobile(true);
+    api.listEntries.mockResolvedValue([{ ...ENTRIES[0], group: [], groupPath: '', path: 'postgres' }]);
+    const { container } = render(<App />);
+    const body = await waitFor(() => {
+      const el = container.querySelector('.body');
+      if (!el) throw new Error('no body yet');
+      return el;
+    });
+    await openFromHome(container);
+    await waitFor(() => expect(body.dataset.pane).toBe('list'));
+    expect(container.querySelector('.mobile-back[aria-label="Show folders"]')).toBeNull();
+    expect(container.querySelector('.mobile-title')).toHaveTextContent('Personal');
+    expect(container.querySelectorAll('.list .erow')).toHaveLength(1);
+  });
+
   it('keeps the persistent mobile header across Home, 2FA, database views and Settings', async () => {
     setMobile(true);
     api.listEntries.mockResolvedValue([{ ...ENTRIES[0], hasTotp: true }]);
