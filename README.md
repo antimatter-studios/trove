@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.32.14
+The built-in database now shows "Built-in database" instead of its app-data path everywhere its location appears — title bar, Home/Open database cards, unlock screen, database switcher, linked-copy comparison and status messages. External databases still show their real paths.
+
 ### v0.32.13
 Every password field now has an eye button to show or hide what you typed. On phones, dialogs, popovers and the command palette are full-screen screens with no tappable background, and first-run built-in database setup cannot be dismissed until the database is created.
 
@@ -453,6 +456,3 @@ On the phone, dialogs open below the persistent header, so Settings is no longer
 
 ### v0.32.5
 Every action button shares one base style in a single stylesheet, with a uniform 44px touch height on phones, and Unlock and Touch ID are a matched pair. The phone header drops the 2FA and Open database icons that duplicated Home's own controls, leaving Home, Switch database and Settings. Dependencies updated: `ssh-key` 0.7.0, `actions/setup-node` 7.2.0 and `softprops/action-gh-release` 3.0.6.
-
-### v0.32.4
-One-time codes no longer stay stuck on `Loading…` when a TOTP reply lands just after a 30-second window boundary; the expiry moves into the next window instead of re-fetching in a loop.
