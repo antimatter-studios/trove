@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.32.13
+Every password field now has an eye button to show or hide what you typed. On phones, dialogs, popovers and the command palette are full-screen screens with no tappable background, and first-run built-in database setup cannot be dismissed until the database is created.
+
 ### v0.32.12
 Database Sync now includes Sync links: link two databases, map chosen folders between them, and choose two-way, A → B or B → A for each folder rule. Links can sync automatically when both databases are open or on demand. One-way links mirror the chosen folder (including removals); two-way links merge edits, propagate deletions and keep the losing version in history on conflict. Circular one-way graphs are detected before saving.
 
@@ -453,6 +456,3 @@ Every action button shares one base style in a single stylesheet, with a uniform
 
 ### v0.32.4
 One-time codes no longer stay stuck on `Loading…` when a TOTP reply lands just after a 30-second window boundary; the expiry moves into the next window instead of re-fetching in a loop.
-
-### v0.32.3
-On the iPhone, the header has even space above and below its row, so a pressed header icon no longer touches the border, and a tapped icon no longer stays highlighted.
