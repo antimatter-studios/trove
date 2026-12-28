@@ -4,6 +4,13 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.14 — 2026-12-28
+
+**The built-in database shows "Built-in database" instead of its app-data
+path.** Its filesystem location is hidden in the title bar, Home and Open
+database cards, unlock chip, database switcher, linked-copy comparison and
+save/remove messages. External databases still show their real paths. (#569)
+
 ## v0.32.13 — 2026-12-28
 
 **Password fields all have an eye toggle, and phone dialogs are full screens
