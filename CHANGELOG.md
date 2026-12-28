@@ -4,6 +4,16 @@ All notable changes, per released version. trove is pre-1.0, so minor versions
 may carry behavior changes. The most recent releases are also summarized in the
 README; the full history and the pre-1.0 development milestones live here.
 
+## v0.32.13 — 2026-12-28
+
+**Password fields all have an eye toggle, and phone dialogs are full screens
+instead of dismissible popups.** Every password input — unlock, entry form,
+new database and built-in setup — now has its own eye button to reveal or hide
+the value. On phones, dialogs, the command palette and popovers fill the screen
+below the header with no tappable backdrop; first-run built-in database setup
+covers the whole window and cannot be dismissed until the database is created.
+(#567)
+
 ## v0.32.12 — 2026-12-27
 
 **Sync links between databases, with per-folder rules and direction.** Database
