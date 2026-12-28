@@ -100,6 +100,27 @@ beforeEach(() => {
 });
 
 describe('built-in primary database', () => {
+  it('shows "Built-in database" instead of its app-data path everywhere', async () => {
+    api.listDatabases.mockResolvedValue([{ ...PRIMARY, autoOpen: false }]);
+    const first = render(<App />);
+    await waitFor(() => expect(first.container.querySelector('.home-db-path')).toHaveTextContent('Built-in database'));
+    expect(first.container.querySelector('.win-database-name')).toHaveTextContent('Built-in database');
+    expect(first.container.querySelector('.home-db-card .home-db-path')).not.toHaveTextContent('/app/Trove.kdbx');
+    first.unmount();
+
+    api.listDatabases.mockResolvedValue([PRIMARY]);
+    api.autoOpenDatabases.mockResolvedValue(null);
+    api.biometricStatus.mockResolvedValue({ available: false, enrolled: false });
+    const second = render(<App />);
+    const chip = await waitFor(() => {
+      const el = second.container.querySelector('.unlock-card .vc-path');
+      if (!el) throw new Error('no unlock chip yet');
+      return el;
+    });
+    expect(chip).toHaveTextContent('Built-in database');
+    expect(second.container.textContent).not.toContain('/app/Trove.kdbx');
+  });
+
   it('cannot be dismissed before the built-in database is created', async () => {
     api.listDatabases.mockResolvedValue([]);
     api.primaryDatabaseStatus.mockResolvedValue({ path: '/app/Trove.kdbx', exists: false });
