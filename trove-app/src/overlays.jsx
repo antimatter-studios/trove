@@ -281,7 +281,12 @@ function Unlock({ database, onUnlock, onReady, onChange, onTouchId, onRemember, 
               onChange={(e) => { setPw(e.target.value); setErr(false); }}
               placeholder="Master password" autoComplete="off" spellCheck="false"
             />
-            <button type="button" className="ul-reveal" onClick={() => setShow((s) => !s)} tabIndex={-1}>
+            <button
+              type="button" className="ul-reveal"
+              aria-label={show ? "Hide password" : "Show password"}
+              title={show ? "Hide password" : "Show password"}
+              onClick={() => setShow((s) => !s)} tabIndex={-1}
+            >
               <Icon name={show ? "eyeOff" : "eye"} size={17} />
             </button>
           </div>
@@ -536,8 +541,15 @@ function EntryForm({ entry, detail, group, onClose, onSave, onCreateFolder, onDe
             <label>Password</label>
             <div className="pw-row">
               <input className="inp mono" type={show ? "text" : "password"} value={f.password} onChange={(e) => set("password", e.target.value)} />
-              <button className="pw-tool" title={show ? "Hide" : "Reveal"} onClick={() => setShow((s) => !s)}><Icon name={show ? "eyeOff" : "eye"} size={16} /></button>
-              <button className="pw-tool" title="Generate" onClick={() => { set("password", genPassword()); setShow(true); }}><Icon name="refresh" size={16} /></button>
+              <button
+                type="button" className="pw-tool"
+                aria-label={show ? "Hide password" : "Show password"}
+                title={show ? "Hide password" : "Show password"}
+                onClick={() => setShow((s) => !s)}
+              >
+                <Icon name={show ? "eyeOff" : "eye"} size={16} />
+              </button>
+              <button type="button" className="pw-tool" aria-label="Generate password" title="Generate password" onClick={() => { set("password", genPassword()); setShow(true); }}><Icon name="refresh" size={16} /></button>
             </div>
           </div>
           <div className="fld">
@@ -1197,10 +1209,36 @@ function HelpModal({ onClose }) {
 /* ============ NEW DATABASE ============ */
 // Second half of "create a database": the file has been chosen, now set the master
 // password. There is no recovery for a forgotten one, so it is confirmed.
-function PrimarySetupModal({ path, onCreate, onClose }) {
+function PasswordInput({ id, label, value, onChange, inputRef, autoComplete = "new-password", placeholder }) {
+  const [visible, setVisible] = React.useState(false);
+  return (
+    <div className="fld">
+      {label && <label htmlFor={id}>{label}</label>}
+      <div className="pw-row">
+        <input
+          id={id} ref={inputRef} className="inp mono"
+          type={visible ? "text" : "password"} value={value}
+          autoComplete={autoComplete} placeholder={placeholder}
+          onChange={onChange}
+        />
+        <button
+          type="button" className="pw-tool"
+          aria-label={visible ? "Hide password" : "Show password"}
+          title={visible ? "Hide password" : "Show password"}
+          onClick={() => setVisible((shown) => !shown)}
+        >
+          <Icon name={visible ? "eyeOff" : "eye"} size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// First-run setup: deliberately has no close/cancel/backdrop dismissal, so the
+// built-in database is always created before the rest of the app is usable.
+function PrimarySetupModal({ path, onCreate }) {
   const [pw, setPw] = React.useState("");
   const [confirm, setConfirm] = React.useState("");
-  const [show, setShow] = React.useState(false);
   const [err, setErr] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const ref = React.useRef(null);
@@ -1221,12 +1259,11 @@ function PrimarySetupModal({ path, onCreate, onClose }) {
   };
 
   return (
-    <div className="scrim center" onMouseDown={onClose}>
-      <div role="dialog" aria-modal="true" aria-label="Set up built-in database" className="modal w460" onMouseDown={(e) => e.stopPropagation()}>
+    <div className="scrim center primary-setup">
+      <div role="dialog" aria-modal="true" aria-label="Set up built-in database" className="modal w460">
         <div className="modal-head">
           <div className="mh-badge"><Icon name="shield" size={18} /></div>
           <div><h2>Set up your Trove database</h2><p>Always available on this device for your 2FA codes and more</p></div>
-          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
         </div>
         <form onSubmit={submit}>
           <div className="modal-body">
@@ -1235,35 +1272,24 @@ function PrimarySetupModal({ path, onCreate, onClose }) {
               new two-factor codes, and stays available without opening another file.
               Next time, Face ID or Touch ID can unlock it for you.
             </p>
-            <div className="fld">
-              <label htmlFor="primary-password">Master password for the built-in database</label>
-              <input
-                id="primary-password" ref={ref} className="inp mono"
-                type={show ? "text" : "password"} value={pw}
-                autoComplete="new-password"
-                onChange={(e) => { setPw(e.target.value); setErr(""); }}
-              />
-            </div>
-            <div className="fld">
-              <label htmlFor="primary-confirm">Confirm password</label>
-              <input
-                id="primary-confirm" className="inp mono"
-                type={show ? "text" : "password"} value={confirm}
-                autoComplete="new-password"
-                onChange={(e) => { setConfirm(e.target.value); setErr(""); }}
-              />
-            </div>
-            <label className="check-row">
-              <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
-              <span>Show passwords</span>
-            </label>
+            <PasswordInput
+              id="primary-password"
+              label="Master password for the built-in database"
+              value={pw} inputRef={ref}
+              onChange={(e) => { setPw(e.target.value); setErr(""); }}
+            />
+            <PasswordInput
+              id="primary-confirm"
+              label="Confirm password"
+              value={confirm}
+              onChange={(e) => { setConfirm(e.target.value); setErr(""); }}
+            />
             <p className={"modal-text" + (err ? " is-error" : "")}>
               {err || "There is no way to recover this password. Store it somewhere you won't lose it."}
             </p>
           </div>
           <div className="modal-foot">
             <div className="grow" />
-            <button type="button" className="btn-ghost" onClick={onClose}>Later</button>
             <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Creating…" : "Create built-in database"}</button>
           </div>
         </form>
@@ -1275,7 +1301,6 @@ function PrimarySetupModal({ path, onCreate, onClose }) {
 function NewDatabaseModal({ path, onCreate, onClose }) {
   const [pw, setPw] = React.useState("");
   const [confirm, setConfirm] = React.useState("");
-  const [show, setShow] = React.useState(false);
   const [err, setErr] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const ref = React.useRef(null);
@@ -1302,26 +1327,22 @@ function NewDatabaseModal({ path, onCreate, onClose }) {
         <div className="modal-head">
           <div className="mh-badge"><Icon name="plus" size={18} /></div>
           <div><h2>New database</h2><p>{file}</p></div>
-          <button className="icon-btn" onClick={onClose}><Icon name="x" size={18} /></button>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
         </div>
         <form onSubmit={submit}>
           <div className="modal-body">
-            <div className="fld">
-              <label>Master password</label>
-              <input ref={ref} className="inp mono" type={show ? "text" : "password"} value={pw}
-                     autoComplete="new-password"
-                     onChange={(e) => { setPw(e.target.value); setErr(""); }} />
-            </div>
-            <div className="fld">
-              <label>Confirm password</label>
-              <input className="inp mono" type={show ? "text" : "password"} value={confirm}
-                     autoComplete="new-password"
-                     onChange={(e) => { setConfirm(e.target.value); setErr(""); }} />
-            </div>
-            <label className="check-row">
-              <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
-              <span>Show passwords</span>
-            </label>
+            <PasswordInput
+              id="new-database-password"
+              label="Master password"
+              value={pw} inputRef={ref}
+              onChange={(e) => { setPw(e.target.value); setErr(""); }}
+            />
+            <PasswordInput
+              id="new-database-confirm"
+              label="Confirm password"
+              value={confirm}
+              onChange={(e) => { setConfirm(e.target.value); setErr(""); }}
+            />
             <p className={"modal-text" + (err ? " is-error" : "")}>
               {err || "There is no way to recover this password. Store it somewhere you won't lose it."}
             </p>

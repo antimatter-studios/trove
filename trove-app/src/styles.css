@@ -1200,36 +1200,46 @@ textarea.inp { height: auto; padding: 10px 12px; resize: vertical; line-height: 
   .ul-field input, .inp, textarea.inp, .pal-input input,
   .set-num .inp, .att-new input { font-size: 16px; }
 
-  /* Dialogs open below the persistent header, which stays on top so Home and
-     Settings keep working. A tall dialog starts at the top and scrolls: auto
-     margins centre it only when it fits, unlike align-items: center, which
-     pushes the overflow above the scroll origin where it cannot be reached. */
+  /* On phones every dialog and popover is a full screen under the persistent
+     header — not a floating card over a tappable backdrop. There is no
+     background to tap by accident; only the screen's own buttons dismiss it. */
   .scrim {
     top: var(--mobile-header-h);
-    padding: 10px 10px max(10px, env(safe-area-inset-bottom, 0px));
-    align-items: flex-start; overflow-y: auto;
+    padding: 0;
+    align-items: stretch; overflow: hidden;
+    background: var(--bg-0); backdrop-filter: none;
   }
-  .scrim.center { align-items: flex-start; padding: 10px 10px max(10px, env(safe-area-inset-bottom, 0px)); }
-  .scrim.center > * { margin-block: auto; }
-  .modal {
-    width: 100%; border-radius: 14px;
-    max-height: calc(100dvh - var(--mobile-header-h) - 10px - max(10px, env(safe-area-inset-bottom, 0px)));
+  .scrim.center { align-items: stretch; padding: 0; }
+  .scrim.center > * { margin-block: 0; }
+  .scrim.primary-setup { top: 0; z-index: 70; }
+  .scrim.primary-setup .modal-head { padding-top: calc(14px + env(safe-area-inset-top, 0px)); }
+  .modal, .modal.w420, .modal.w460, .modal.w480, .modal.w520, .modal.w560 {
+    width: 100%; max-width: 100%; height: 100%; max-height: none;
+    border: none; border-radius: 0; box-shadow: none; animation: none;
+    background: var(--bg-0);
   }
+  .modal > form { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .modal-head { padding: 14px; }
-  .modal-body { padding: 14px; }
+  .modal-body { flex: 1; min-height: 0; padding: 14px; }
   .modal-foot {
     padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
     flex-wrap: wrap;
   }
 
-  .palette { width: 100%; border-radius: 14px; }
-  .pal-list { max-height: 60dvh; }
+  .palette {
+    width: 100%; max-width: 100%; height: 100%; max-height: none; margin: 0;
+    border: none; border-radius: 0; box-shadow: none; animation: none;
+    background: var(--bg-0); display: flex; flex-direction: column;
+  }
+  .pal-list { flex: 1; min-height: 0; max-height: none; overflow-y: auto; }
   .pal-foot { display: none; }
   .popover, .popover.vsw {
     position: fixed;
-    top: calc(var(--mobile-header-h) + 8px);
-    left: 10px; right: 10px; width: auto; min-width: 0; max-width: none;
-    max-height: calc(100dvh - var(--mobile-header-h) - 18px - env(safe-area-inset-bottom, 0px)); overflow-y: auto;
+    top: var(--mobile-header-h);
+    left: 0; right: 0; width: 100%; min-width: 0; max-width: 100%;
+    height: calc(100dvh - var(--mobile-header-h)); max-height: none;
+    border: none; border-radius: 0; box-shadow: none; overflow-y: auto;
+    background: var(--bg-0);
   }
   .toast-wrap { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); padding: 0 12px; }
   .toast { min-width: 0; max-width: 100%; }
@@ -1453,7 +1463,7 @@ textarea.inp { height: auto; padding: 10px 12px; resize: vertical; line-height: 
   .body.mobile .list-head { padding: 10px 14px 8px; }
   .body.mobile .database-chip { max-width: 100%; min-width: 0; }
   .body.mobile .modal-head, .body.mobile .modal-body, .body.mobile .modal-foot { min-width: 0; max-width: 100%; }
-  .body.mobile .popover, .body.mobile .popover.vsw { max-width: calc(100vw - 20px); }
+  .body.mobile .popover, .body.mobile .popover.vsw { max-width: 100%; }
   .body.mobile .revision-sides { grid-template-columns: minmax(0, 1fr); }
   .body.mobile .revision-fields pre, .body.mobile .revision-path { max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; }
   .body.mobile .toast { max-width: calc(100vw - 24px); }
