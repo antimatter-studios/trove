@@ -23,7 +23,7 @@ keepass = { workspace = true, features = ["save_kdbx4", "totp", "_merge"] }
 zeroize.workspace = true
 # Capability settings documents (`settings`). Already in the tree through
 # keepass, which parses KDBX's XML with it.
-quick-xml = "0.42"
+quick-xml = "0.43"
 thiserror.workspace = true
 chrono = "0.4"
 uuid = { version = "1", features = ["v4"] }
