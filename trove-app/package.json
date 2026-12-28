@@ -1,7 +1,7 @@
 {
   "name": "trove-app",
   "private": true,
-  "version": "0.32.15",
+  "version": "0.32.16",
   "type": "module",
   "author": "Chris Thomas",
   "license": "MIT",

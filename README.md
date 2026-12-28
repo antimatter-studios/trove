@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.32.16
+Unlocking the built-in database now lands on Home instead of its database list — whether Face ID / Touch ID opened it automatically at launch, you unlocked it with biometrics, or you entered its password. External databases still open to their entry list.
+
 ### v0.32.15
 On phones, databases with no subfolders now skip the Folders screen and open straight to their entry list; the navigation bar shows the database name instead of a folder button that only led to a lone Root row. Databases with real subfolders keep the folder chooser.
 
@@ -453,6 +456,3 @@ Open database is a page in the main window, like Home and 2FA, instead of a popu
 
 ### v0.32.7
 The iPhone app opens a database where it is, in iCloud Drive or another file provider, and keeps a bookmark to it, so the Databases list survives app updates, moves and renames; Face ID enrolment survives updates too. Reads and saves go through the iOS file coordinator so the latest copy is merged, and conflict versions iCloud keeps when two devices save offline are merged in, with the other device's edit kept in history.
-
-### v0.32.6
-On the phone, dialogs open below the persistent header, so Settings is no longer cut off at the top and tall dialogs scroll from their top. Home, Settings and Switch database in the header close any open dialog first, tapping the Trove logo or title goes Home, and the header icons are 1.5x larger.
