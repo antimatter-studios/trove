@@ -427,6 +427,9 @@ Early but real — the headless-daemon path works end-to-end on Linux and macOS 
 
 Most recent releases; the full history and the pre-1.0 development milestones live in [CHANGELOG.md](CHANGELOG.md).
 
+### v0.32.15
+On phones, databases with no subfolders now skip the Folders screen and open straight to their entry list; the navigation bar shows the database name instead of a folder button that only led to a lone Root row. Databases with real subfolders keep the folder chooser.
+
 ### v0.32.14
 The built-in database now shows "Built-in database" instead of its app-data path everywhere its location appears — title bar, Home/Open database cards, unlock screen, database switcher, linked-copy comparison and status messages. External databases still show their real paths.
 
@@ -453,6 +456,3 @@ The iPhone app opens a database where it is, in iCloud Drive or another file pro
 
 ### v0.32.6
 On the phone, dialogs open below the persistent header, so Settings is no longer cut off at the top and tall dialogs scroll from their top. Home, Settings and Switch database in the header close any open dialog first, tapping the Trove logo or title goes Home, and the header icons are 1.5x larger.
-
-### v0.32.5
-Every action button shares one base style in a single stylesheet, with a uniform 44px touch height on phones, and Unlock and Touch ID are a matched pair. The phone header drops the 2FA and Open database icons that duplicated Home's own controls, leaving Home, Switch database and Settings. Dependencies updated: `ssh-key` 0.7.0, `actions/setup-node` 7.2.0 and `softprops/action-gh-release` 3.0.6.
