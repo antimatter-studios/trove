@@ -355,6 +355,13 @@ function App() {
 
   // ---- tree, filtered + sorted list ----
   const tree = React.useMemo(() => buildTree(entries, database.groups), [entries, database.groups]);
+  // A tree with only Root has no folder to choose. On a phone the Folders pane
+  // would show one row that just returns to the list it came from.
+  const treeHasFolders = (tree[0]?.children || []).some((node) => !node.recycleBin);
+  useEffect(() => {
+    if (!isMobile || centerView !== "database" || syncOpen) return;
+    if (mobilePane === "groups" && !treeHasFolders) setMobilePane("list");
+  }, [isMobile, centerView, syncOpen, mobilePane, treeHasFolders]);
   const binPath = recycleBinPath(database.groups);
   // The default folder for new 2FA codes. Until it is saved, suggest `2FA` in
   // the first unlocked writable database; adding there persists the choice.
@@ -1182,6 +1189,7 @@ function App() {
 
   // ---- render ----
   const groupTitle = group === "__all" ? "All entries" : group === "__fav" ? "Favorites" : group === "__root" ? "Root" : group.split("/").pop();
+  const mobilePaneShown = mobilePane === "groups" && !treeHasFolders ? "list" : mobilePane;
   const groupSub = (query ? filtered.length + " of " + entries.length + " match “" + query + "”" : filtered.length + (filtered.length === 1 ? " entry" : " entries"))
     + (group !== "__all" && group !== "__fav" && group !== "__root" ? " · " + group : "");
 
@@ -1278,13 +1286,13 @@ function App() {
                 <span className="mobile-title">Database Sync</span>
                 <button className="mobile-home" onClick={goHome} aria-label="Home"><Icon name="home" size={17} /></button>
               </>
-            ) : mobilePane === "groups" ? (
+            ) : mobilePaneShown === "groups" ? (
               <>
                 <span className="mobile-title">Folders</span>
                 <button className="mobile-action" onClick={() => setMobilePane("list")}>Done</button>
                 <button className="mobile-home" onClick={goHome} aria-label="Home"><Icon name="home" size={17} /></button>
               </>
-            ) : mobilePane === "detail" ? (
+            ) : mobilePaneShown === "detail" ? (
               <>
                 <button className="mobile-back" onClick={() => setMobilePane("list")} aria-label="Back to entries"><Icon name="chevron" size={16} className="back-chev" /> Entries</button>
                 <span className="mobile-title">{selected ? selected.title : groupTitle}</span>
@@ -1292,7 +1300,11 @@ function App() {
               </>
             ) : (
               <>
-                <button className="mobile-back" onClick={() => setMobilePane("groups")} aria-label="Show folders"><Icon name="folder" size={16} /> {groupTitle}</button>
+                {treeHasFolders ? (
+                  <button className="mobile-back" onClick={() => setMobilePane("groups")} aria-label="Show folders"><Icon name="folder" size={16} /> {groupTitle}</button>
+                ) : (
+                  <span className="mobile-title">{database.name}</span>
+                )}
                 <span className="mobile-count">{filtered.length}</span>
                 <button className="mobile-home" onClick={goHome} aria-label="Home"><Icon name="home" size={17} /></button>
               </>
@@ -1301,7 +1313,7 @@ function App() {
         )}
 
         {/* body */}
-        <div className={"body" + (isMobile ? " mobile" : "")} data-pane={isMobile ? (syncOpen ? "sync" : (centerView === "home" || centerView === "totp" || centerView === "open" || centerView === "unlock" ? centerView : mobilePane)) : undefined} style={{ "--sidebar-w": sidebarW + "px", "--list-w": listW + "px" }}>
+        <div className={"body" + (isMobile ? " mobile" : "")} data-pane={isMobile ? (syncOpen ? "sync" : (centerView === "home" || centerView === "totp" || centerView === "open" || centerView === "unlock" ? centerView : mobilePaneShown)) : undefined} style={{ "--sidebar-w": sidebarW + "px", "--list-w": listW + "px" }}>
           <Sidebar
             tree={tree} selectedGroup={syncOpen ? null : group}
             onSelectGroup={(g) => { setSyncOpen(false); setGroup(g); setCenterView("database"); if (isMobile) setMobilePane("list"); }}
