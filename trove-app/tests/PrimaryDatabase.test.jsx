@@ -175,10 +175,29 @@ describe('single-biometric auto-open', () => {
 
     await waitFor(() => expect(api.autoOpenDatabases).toHaveBeenCalledTimes(1));
     expect(api.biometricUnlock).not.toHaveBeenCalled();
-    await waitFor(() => expect(document.querySelector('.erow .etitle-txt')).toHaveTextContent('GitHub'));
     expect(api.listGroups).toHaveBeenCalledWith('v2');
     expect(api.listGroups).toHaveBeenCalledWith('p1');
-    await waitFor(() => expect(document.querySelector('.pane.list')).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('.pane.home')).toBeTruthy());
+    expect(document.querySelector('.pane.list')).toBeNull();
+    expect(document.querySelector('.home-db-card .home-db-name')).toHaveTextContent('Trove');
+  });
+
+  it('lands on Home after Touch ID unlocks the built-in database', async () => {
+    api.listDatabases.mockResolvedValue([{ ...PRIMARY, autoOpen: false }]);
+    api.biometricStatus.mockResolvedValue({ available: true, enrolled: true });
+    api.biometricUnlock.mockResolvedValue([ENTRY]);
+    api.getTotp.mockResolvedValue({ code: '012345', period: 30, validForSecs: 30 });
+    render(<App />);
+
+    const card = await waitFor(() => {
+      const el = document.querySelector('.home-db-card');
+      if (!el) throw new Error('no home database card yet');
+      return el;
+    });
+    fireEvent.click(card.querySelector('.home-db-action'));
+    await waitFor(() => expect(api.biometricUnlock).toHaveBeenCalledWith('p1'));
+    await waitFor(() => expect(document.querySelector('.pane.home')).toBeTruthy());
+    expect(document.querySelector('.pane.list')).toBeNull();
   });
 
   it('falls back to the unlock screen for the built-in database when authentication is cancelled', async () => {
