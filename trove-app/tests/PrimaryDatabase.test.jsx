@@ -100,6 +100,19 @@ beforeEach(() => {
 });
 
 describe('built-in primary database', () => {
+  it('cannot be dismissed before the built-in database is created', async () => {
+    api.listDatabases.mockResolvedValue([]);
+    api.primaryDatabaseStatus.mockResolvedValue({ path: '/app/Trove.kdbx', exists: false });
+    setStableUnlocked();
+    render(<App />);
+    const dialog = await screen.findByRole('dialog', { name: 'Set up built-in database' });
+    expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Later' })).toBeNull();
+    fireEvent.mouseDown(document.querySelector('.scrim'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Set up built-in database' })).toBeInTheDocument();
+  });
+
   it('sets up the built-in database with a master password and makes it the default 2FA home', async () => {
     api.listDatabases.mockResolvedValue([]);
     api.primaryDatabaseStatus.mockResolvedValue({ path: '/app/Trove.kdbx', exists: false });

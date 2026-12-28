@@ -317,15 +317,17 @@ describe('Home version and mobile polish', () => {
     expect(css).toMatch(/--mobile-header-h: calc\(64px \+ env\(safe-area-inset-top, 0px\)\)/);
     expect(css).toMatch(/\.mobile-header \{[^}]*min-height: var\(--mobile-header-h\)/);
     expect(readFileSync(resolve(process.cwd(), 'src/home.jsx'), 'utf8').match(/<Icon name="(home|unlock|gear)" size=\{28\} \/>/g)).toHaveLength(3);
-    // On phones dialogs open below the header, which stays usable above them,
-    // and a tall dialog scrolls from its top instead of being centred past it.
-    expect(css).toMatch(/\.scrim \{\s*top: var\(--mobile-header-h\);[^}]*overflow-y: auto/);
-    expect(css).toMatch(/\.scrim\.center \{ align-items: flex-start;/);
-    expect(css).toMatch(/\.scrim\.center > \* \{ margin-block: auto; \}/);
-    expect(css).toMatch(/\.modal \{[^}]*max-height: calc\(100dvh - var\(--mobile-header-h\)/);
+    // On phones dialogs and popovers are full-screen screens below the header,
+    // not cards on a tappable backdrop; first-run setup covers the whole window.
+    expect(css).toMatch(/\.scrim \{\s*top: var\(--mobile-header-h\);[^}]*padding: 0;[^}]*overflow: hidden/);
+    expect(css).toMatch(/\.scrim\.center \{ align-items: stretch; padding: 0; \}/);
+    expect(css).toMatch(/\.scrim\.center > \* \{ margin-block: 0; \}/);
+    expect(css).toMatch(/\.scrim\.primary-setup \{ top: 0; z-index: 70; \}/);
+    expect(css).toMatch(/\.modal, \.modal\.w420[^{]*\{[^}]*height: 100%; max-height: none;/);
+    expect(css).toMatch(/\.popover, \.popover\.vsw \{[^}]*width: 100%;[^}]*height: calc\(100dvh - var\(--mobile-header-h\)\)/);
     expect(css).not.toMatch(/^\.mobile-header-btn:hover/m);
     expect(css).toMatch(/@media \(hover: hover\) \{\s*\.mobile-header-btn:hover/);
-    expect(css).toMatch(/\.body\.mobile \.popover,[^}]*max-width: calc\(100vw - 20px\)/);
+    expect(css).toMatch(/\.body\.mobile \.popover,[^}]*max-width: 100%/);
     expect(css).toMatch(/\.body\.mobile \.list-head \.lh-title,[^}]*display: none/);
     expect(css).toMatch(/\.body\.mobile \.sync-body \{[^}]*flex-direction: column/);
   });

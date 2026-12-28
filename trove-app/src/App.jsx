@@ -251,7 +251,7 @@ function App() {
   // header action first clears whatever is open instead of acting behind it.
   const closeOverlays = () => {
     setHistoryEntry(null); setPalette(false); setForm(null); setTotpImport(null);
-    setTotpAdd(false); setTotpLocationOpen(false); setPrimarySetup(null);
+    setTotpAdd(false); setTotpLocationOpen(false);
     setGroupEditor(null); setDel(null); setHelp(false); setSettingsOpen(false);
     setThemeMenu(false); setSwitcher(false); setMetadataOpen(false);
     setNewDatabasePath(null);
@@ -1140,7 +1140,6 @@ function App() {
         if (palette) return setPalette(false);
         if (switcher) return setSwitcher(false);
         if (themeMenu) return setThemeMenu(false);
-        if (primarySetup) return setPrimarySetup(null);
         if (totpImport) return setTotpImport(null);
         if (totpLocationOpen) return setTotpLocationOpen(false);
         if (totpAdd) return setTotpAdd(false);
@@ -1442,7 +1441,7 @@ function App() {
         {totpImport && <TotpImportModal entry={totpImport} onClose={() => setTotpImport(null)} onSave={saveTotpImport} />}
         {totpAdd && <TotpAddModal databases={databases} defaultLocation={totpLocation} onClose={() => setTotpAdd(false)} onSave={saveNewTotp} />}
         {totpLocationOpen && <TotpLocationModal databases={databases} location={totpLocation} onClose={() => setTotpLocationOpen(false)} onSave={saveTotpLocation} />}
-        {primarySetup && <PrimarySetupModal path={primarySetup.path} onClose={() => setPrimarySetup(null)} onCreate={createPrimary} />}
+        {primarySetup && <PrimarySetupModal path={primarySetup.path} onCreate={createPrimary} />}
         {groupEditor && <EditFolderModal group={groupEditor} entries={entries} databaseId={database?.id} onClose={() => setGroupEditor(null)} onSave={saveGroupTags} onDelete={deleteFolder} />}
         {del && <ConfirmDelete entry={del} onCancel={() => setDel(null)} onConfirm={doDelete} />}
         {help && <HelpModal onClose={() => setHelp(false)} />}
